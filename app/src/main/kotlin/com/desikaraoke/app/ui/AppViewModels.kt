@@ -58,6 +58,7 @@ class LibraryViewModel @Inject constructor(
     private val songDao: SongDao,
     private val songStorage: SongStorage,
     private val extractor: VideoAudioExtractor,
+    private val modelManager: ModelManager,
     private val workManager: WorkManager
 ) : ViewModel() {
 
@@ -129,7 +130,8 @@ class LibraryViewModel @Inject constructor(
                     SongPreparationWorker.enqueue(
                         workManager = workManager,
                         songId = songId,
-                        language = _selectedLanguage.value
+                        language = _selectedLanguage.value,
+                        whisperModelId = modelManager.getSelectedWhisperModelId()
                     )
                 }
                 entity
@@ -149,7 +151,12 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun prepareSong(song: SongEntity, language: KaraokeLanguage = KaraokeLanguage.fromCode(song.language)) {
-        SongPreparationWorker.enqueue(workManager, song.id, language)
+        SongPreparationWorker.enqueue(
+            workManager = workManager,
+            songId = song.id,
+            language = language,
+            whisperModelId = modelManager.getSelectedWhisperModelId()
+        )
     }
 
     fun cancelPreparation(songId: String) {
@@ -571,6 +578,7 @@ data class SettingsUiState(
     val hardwareProfile: DeviceHardwareProfile? = null,
     val specs: List<CatalogModelSpec> = emptyList(),
     val downloadedIds: Set<String> = emptySet(),
+    val selectedWhisperModelId: String = "whisper-base-q5",
     val downloadProgress: Map<String, Float> = emptyMap(),
     val vocabulary: DialectVocabulary = DialectVocabulary(),
     val message: String? = null
@@ -591,10 +599,12 @@ class SettingsViewModel @Inject constructor(
             val profile = modelManager.getDeviceProfile()
             val specs = modelManager.loadCatalogSpecs()
             val vocab = corrector.loadVocabulary()
+            val selectedWhisper = modelManager.getSelectedWhisperModelId()
             _state.update {
                 it.copy(
                     hardwareProfile = profile,
                     specs = specs,
+                    selectedWhisperModelId = selectedWhisper,
                     vocabulary = vocab
                 )
             }
@@ -603,6 +613,12 @@ class SettingsViewModel @Inject constructor(
                 _state.update { it.copy(downloadedIds = downloaded) }
             }
         }
+    }
+
+    fun selectWhisperModel(spec: CatalogModelSpec) {
+        if (spec.category != "transcription") return
+        modelManager.setSelectedWhisperModelId(spec.id)
+        _state.update { it.copy(selectedWhisperModelId = spec.id, message = "Active ASR model: ${spec.name}") }
     }
 
     fun downloadModel(spec: CatalogModelSpec) {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(desikaraoke_whisper LANGUAGES CXX)
+project(desikaraoke_whisper LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,10 @@ if(EXISTS "${WHISPER_DIR}/CMakeLists.txt")
     message(STATUS "DesiKaraoke: Building with full whisper.cpp from ${WHISPER_DIR}")
     set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(WHISPER_CCACHE OFF CACHE BOOL "" FORCE)
+    set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     add_subdirectory("${WHISPER_DIR}" whisper_build)
 

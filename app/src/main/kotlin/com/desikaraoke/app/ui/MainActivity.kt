@@ -171,6 +171,7 @@ fun DesiKaraokeRoot() {
                     state = settingsState,
                     onDownloadModel = settingsVm::downloadModel,
                     onDeleteModel = settingsVm::deleteModel,
+                    onSelectWhisperModel = settingsVm::selectWhisperModel,
                     onAddVocabWord = settingsVm::addVocabularyWord,
                     onRemoveVocabWord = settingsVm::removeVocabularyWord
                 )

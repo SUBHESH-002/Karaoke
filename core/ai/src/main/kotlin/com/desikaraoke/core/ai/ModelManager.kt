@@ -53,15 +53,25 @@ class ModelManager(
     private val modelDao: ModelDao
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val prefs = context.getSharedPreferences("desikaraoke_prefs", Context.MODE_PRIVATE)
 
     fun observeModels(): Flow<List<ModelMetadataEntity>> = modelDao.observeAll()
+
+    fun getSelectedWhisperModelId(): String {
+        return prefs.getString("selected_whisper_model", null)
+            ?: getDeviceProfile().recommendedTranscriptionId
+    }
+
+    fun setSelectedWhisperModelId(modelId: String) {
+        prefs.edit().putString("selected_whisper_model", modelId).apply()
+    }
 
     fun getDeviceProfile(): DeviceHardwareProfile {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
         val totalRamMb = info.totalMem / (1024L * 1024L)
-        val recSep = if (totalRamMb >= 6000) "htdemucs-ft-onnx" else "uvr-mdxnet-karaoke-2"
+        val recSep = "uvr-mdxnet-karaoke-2"
         val recTrans = when {
             totalRamMb >= 6000 -> "whisper-small-q5"
             totalRamMb >= 3800 -> "whisper-base-q5"

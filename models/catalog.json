@@ -22,21 +22,6 @@
       "description": "Compact MDX-Net ONNX model tuned for vocal/instrumental karaoke separation (~53 MB). Primary on-device engine."
     },
     {
-      "id": "htdemucs-ft-onnx",
-      "name": "HTDemucs FT (ONNX)",
-      "category": "separation",
-      "tier": "balanced",
-      "format": "onnx",
-      "filename": "htdemucs_ft.onnx",
-      "downloadUrl": "https://huggingface.co/StemSplitio/demucs-onnx/resolve/main/htdemucs_ft.onnx",
-      "sizeBytes": 168000000,
-      "minRamMb": 6144,
-      "sampleRate": 44100,
-      "channels": 2,
-      "license": "MIT (Demucs / StemSplit)",
-      "description": "High-quality 4-stem Hybrid Transformer Demucs exported to ONNX. Recommended for 6 GB+ RAM devices."
-    },
-    {
       "id": "whisper-tiny-q5",
       "name": "Whisper Tiny Multilingual (Q5_1)",
       "category": "transcription",

@@ -51,6 +51,7 @@ fun SettingsScreen(
     state: SettingsUiState,
     onDownloadModel: (CatalogModelSpec) -> Unit,
     onDeleteModel: (CatalogModelSpec) -> Unit,
+    onSelectWhisperModel: (CatalogModelSpec) -> Unit,
     onAddVocabWord: (String) -> Unit,
     onRemoveVocabWord: (String) -> Unit
 ) {
@@ -151,10 +152,22 @@ fun SettingsScreen(
                             color = StageColors.SaffronGold
                         )
                     } else if (downloaded) {
-                        OutlinedButton(onClick = { onDeleteModel(spec) }) {
-                            Icon(Icons.Default.Delete, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Remove Model")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (spec.category == "transcription") {
+                                val isActive = spec.id == state.selectedWhisperModelId
+                                if (isActive) {
+                                    AssistChip(onClick = {}, label = { Text("Active ASR") })
+                                } else {
+                                    Button(onClick = { onSelectWhisperModel(spec) }) {
+                                        Text("Use Active")
+                                    }
+                                }
+                            }
+                            OutlinedButton(onClick = { onDeleteModel(spec) }) {
+                                Icon(Icons.Default.Delete, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Remove")
+                            }
                         }
                     } else {
                         Button(onClick = { onDownloadModel(spec) }) {
