@@ -2,7 +2,9 @@ package com.desikaraoke.app.di
 
 import android.content.Context
 import androidx.work.WorkManager
+import com.desikaraoke.core.ai.AiSettingsStore
 import com.desikaraoke.core.ai.BhojpuriLanguageCorrector
+import com.desikaraoke.core.ai.CloudSttClient
 import com.desikaraoke.core.ai.LyricsAligner
 import com.desikaraoke.core.ai.LyricsTranscriber
 import com.desikaraoke.core.ai.MdxNetSeparator
@@ -16,6 +18,7 @@ import com.desikaraoke.core.database.ModelDao
 import com.desikaraoke.core.database.RecordingDao
 import com.desikaraoke.core.database.SongDao
 import com.desikaraoke.core.media.AudioPlayerManager
+import com.desikaraoke.core.media.DeviceMusicScanner
 import com.desikaraoke.core.media.KaraokeMixerRecorder
 import com.desikaraoke.core.media.VideoAudioExtractor
 import com.desikaraoke.core.storage.ModelStorage
@@ -58,6 +61,11 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideDeviceMusicScanner(@ApplicationContext context: Context): DeviceMusicScanner =
+        DeviceMusicScanner(context)
+
+    @Provides
+    @Singleton
     fun provideVideoAudioExtractor(@ApplicationContext context: Context): VideoAudioExtractor =
         VideoAudioExtractor(context)
 
@@ -73,6 +81,11 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideAiSettingsStore(@ApplicationContext context: Context): AiSettingsStore =
+        AiSettingsStore(context)
+
+    @Provides
+    @Singleton
     fun provideBhojpuriCorrector(songStorage: SongStorage): BhojpuriLanguageCorrector =
         BhojpuriLanguageCorrector(songStorage)
 
@@ -82,16 +95,33 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideVocalSeparator(modelStorage: ModelStorage): VocalSeparator =
-        MdxNetSeparator(modelStorage)
+    fun provideCloudSttClient(
+        aligner: LyricsAligner,
+        corrector: BhojpuriLanguageCorrector
+    ): CloudSttClient = CloudSttClient(aligner, corrector)
+
+    @Provides
+    @Singleton
+    fun provideVocalSeparator(
+        modelStorage: ModelStorage,
+        aiSettingsStore: AiSettingsStore
+    ): VocalSeparator = MdxNetSeparator(modelStorage, aiSettingsStore)
 
     @Provides
     @Singleton
     fun provideLyricsTranscriber(
         modelStorage: ModelStorage,
         corrector: BhojpuriLanguageCorrector,
-        aligner: LyricsAligner
-    ): LyricsTranscriber = WhisperTranscriber(modelStorage, corrector, aligner)
+        aligner: LyricsAligner,
+        aiSettingsStore: AiSettingsStore,
+        cloudSttClient: CloudSttClient
+    ): LyricsTranscriber = WhisperTranscriber(
+        modelStorage = modelStorage,
+        languageCorrector = corrector,
+        aligner = aligner,
+        aiSettingsStore = aiSettingsStore,
+        cloudSttClient = cloudSttClient
+    )
 
     @Provides
     @Singleton

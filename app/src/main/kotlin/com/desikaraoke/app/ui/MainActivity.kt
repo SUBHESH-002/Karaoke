@@ -34,6 +34,7 @@ import com.desikaraoke.app.ui.screens.HomeScreen
 import com.desikaraoke.app.ui.screens.LibraryScreen
 import com.desikaraoke.app.ui.screens.LyricsEditorScreen
 import com.desikaraoke.app.ui.screens.PlayerScreen
+import com.desikaraoke.app.ui.screens.PrepareKaraokeScreen
 import com.desikaraoke.app.ui.screens.SettingsScreen
 import com.desikaraoke.app.ui.theme.DesiKaraokeTheme
 import com.desikaraoke.app.ui.theme.StageColors
@@ -57,9 +58,11 @@ private object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
+    const val PREPARE = "prepare/{songId}"
     const val PLAYER = "player/{songId}"
     const val EDITOR = "editor/{songId}"
 
+    fun prepare(songId: String) = "prepare/$songId"
     fun player(songId: String) = "player/$songId"
     fun editor(songId: String) = "editor/$songId"
 }
@@ -72,6 +75,9 @@ fun DesiKaraokeRoot() {
 
     val libraryVm: LibraryViewModel = hiltViewModel()
     val songs by libraryVm.songs.collectAsState()
+    val deviceTracks by libraryVm.deviceTracks.collectAsState()
+    val hasAudioPerm by libraryVm.hasAudioPermission.collectAsState()
+    val isScanning by libraryVm.isScanningDevice.collectAsState()
     val importState by libraryVm.importState.collectAsState()
     val selectedLang by libraryVm.selectedLanguage.collectAsState()
 
@@ -98,19 +104,19 @@ fun DesiKaraokeRoot() {
                         selected = currentRoute == Routes.HOME,
                         onClick = { navController.navigate(Routes.HOME) { launchSingleTop = true } },
                         icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                        label = { Text("Home") }
+                        label = { Text("Device Songs") }
                     )
                     NavigationBarItem(
                         selected = currentRoute == Routes.LIBRARY,
                         onClick = { navController.navigate(Routes.LIBRARY) { launchSingleTop = true } },
                         icon = { Icon(Icons.Default.LibraryMusic, contentDescription = "Library") },
-                        label = { Text("Library") }
+                        label = { Text("My Karaoke") }
                     )
                     NavigationBarItem(
                         selected = currentRoute == Routes.SETTINGS,
                         onClick = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = "Models") },
-                        label = { Text("Models") }
+                        icon = { Icon(Icons.Default.Settings, contentDescription = "Models & API") },
+                        label = { Text("AI & Keys") }
                     )
                 }
             }
@@ -123,16 +129,31 @@ fun DesiKaraokeRoot() {
         ) {
             composable(Routes.HOME) {
                 HomeScreen(
-                    songs = songs,
+                    deviceTracks = deviceTracks,
+                    preparedSongs = songs,
+                    hasAudioPermission = hasAudioPerm,
+                    isScanningDevice = isScanning,
                     importState = importState,
                     selectedLanguage = selectedLang,
                     onSelectLanguage = libraryVm::setLanguage,
-                    onImportFile = libraryVm::importMedia,
-                    onOpenLibrary = { navController.navigate(Routes.LIBRARY) },
-                    onOpenPlayer = { id -> navController.navigate(Routes.player(id)) },
-                    onOpenEditor = { id -> navController.navigate(Routes.editor(id)) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                    onPrepareSong = { song -> libraryVm.prepareSong(song) }
+                    onPermissionGranted = libraryVm::refreshDeviceMusic,
+                    onRefreshDeviceMusic = libraryVm::refreshDeviceMusic,
+                    onKaraokeDeviceTrack = { track ->
+                        libraryVm.startKaraokeForDeviceTrack(track) { songId, alreadyReady ->
+                            if (alreadyReady) {
+                                navController.navigate(Routes.player(songId))
+                            } else {
+                                navController.navigate(Routes.prepare(songId))
+                            }
+                        }
+                    },
+                    onImportFile = { uri ->
+                        libraryVm.importMedia(uri, startAiImmediately = true) { songId ->
+                            navController.navigate(Routes.prepare(songId))
+                        }
+                    },
+                    onOpenPrepare = { id -> navController.navigate(Routes.prepare(id)) },
+                    onOpenPlayer = { id -> navController.navigate(Routes.player(id)) }
                 )
             }
 
@@ -140,6 +161,7 @@ fun DesiKaraokeRoot() {
                 LibraryScreen(
                     songs = songs,
                     onOpenPlayer = { id -> navController.navigate(Routes.player(id)) },
+                    onOpenPrepare = { id -> navController.navigate(Routes.prepare(id)) },
                     onOpenEditor = { id -> navController.navigate(Routes.editor(id)) },
                     onPrepareSong = { song -> libraryVm.prepareSong(song) },
                     onCancelPrep = libraryVm::cancelPreparation,
@@ -156,6 +178,27 @@ fun DesiKaraokeRoot() {
                 )
             }
 
+            composable(
+                route = Routes.PREPARE,
+                arguments = listOf(navArgument("songId") { type = NavType.StringType })
+            ) { entry ->
+                val songId = entry.arguments?.getString("songId") ?: return@composable
+                val song by remember(songId) { libraryVm.observeSong(songId) }.collectAsState(initial = null)
+
+                PrepareKaraokeScreen(
+                    song = song,
+                    onBack = { navController.popBackStack() },
+                    onStartSinging = {
+                        navController.navigate(Routes.player(songId)) {
+                            popUpTo(Routes.PREPARE) { inclusive = true }
+                        }
+                    },
+                    onEditLyrics = { navController.navigate(Routes.editor(songId)) },
+                    onRetry = { s -> libraryVm.prepareSong(s) },
+                    onCancel = libraryVm::cancelPreparation
+                )
+            }
+
             composable(Routes.SETTINGS) {
                 val settingsVm: SettingsViewModel = hiltViewModel()
                 val settingsState by settingsVm.uiState.collectAsState()
@@ -169,6 +212,10 @@ fun DesiKaraokeRoot() {
 
                 SettingsScreen(
                     state = settingsState,
+                    onSetSeparationBackend = settingsVm::setSeparationBackend,
+                    onSetSttBackend = settingsVm::setSttBackend,
+                    onSetAutoDownload = settingsVm::setAutoDownload,
+                    onSaveApiKeys = settingsVm::saveApiKeys,
                     onDownloadModel = settingsVm::downloadModel,
                     onDeleteModel = settingsVm::deleteModel,
                     onSelectWhisperModel = settingsVm::selectWhisperModel,

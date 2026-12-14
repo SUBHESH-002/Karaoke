@@ -19,6 +19,9 @@ data class SongEntity(
     val language: String?,
     val processingStatus: String,
     val processingProgress: Float = 0f,
+    val separationProgress: Float = 0f,
+    val transcriptionProgress: Float = 0f,
+    val stageMessage: String? = null,
     val errorMessage: String? = null,
     val createdAt: Long,
     val updatedAt: Long = createdAt

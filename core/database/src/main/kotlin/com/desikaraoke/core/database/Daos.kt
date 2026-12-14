@@ -22,6 +22,9 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE id = :songId")
     suspend fun getSong(songId: String): SongEntity?
 
+    @Query("SELECT * FROM songs WHERE originalUri = :originalUri LIMIT 1")
+    suspend fun getByOriginalUri(originalUri: String): SongEntity?
+
     @Query("SELECT * FROM songs WHERE processingStatus NOT IN ('KARAOKE_READY', 'FAILED', 'CANCELLED', 'IMPORTED', 'AUDIO_READY')")
     suspend fun getInterruptedSongs(): List<SongEntity>
 
@@ -30,6 +33,20 @@ interface SongDao {
 
     @Update
     suspend fun update(song: SongEntity)
+
+    @Query(
+        "UPDATE songs SET processingStatus = :status, processingProgress = :progress, separationProgress = :separationProgress, transcriptionProgress = :transcriptionProgress, stageMessage = :stageMessage, errorMessage = :errorMessage, updatedAt = :updatedAt WHERE id = :songId"
+    )
+    suspend fun updateStageProgress(
+        songId: String,
+        status: String,
+        progress: Float,
+        separationProgress: Float,
+        transcriptionProgress: Float,
+        stageMessage: String? = null,
+        errorMessage: String? = null,
+        updatedAt: Long = System.currentTimeMillis()
+    )
 
     @Query(
         "UPDATE songs SET processingStatus = :status, processingProgress = :progress, errorMessage = :errorMessage, updatedAt = :updatedAt WHERE id = :songId"

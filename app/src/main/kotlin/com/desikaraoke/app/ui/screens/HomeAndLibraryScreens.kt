@@ -3,7 +3,6 @@ package com.desikaraoke.app.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,17 +22,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,26 +64,48 @@ import com.desikaraoke.app.ui.theme.formatTimeMs
 import com.desikaraoke.core.common.KaraokeLanguage
 import com.desikaraoke.core.common.ProcessingStatus
 import com.desikaraoke.core.database.SongEntity
+import com.desikaraoke.core.media.DeviceAudioTrack
+import com.desikaraoke.core.media.DeviceMusicScanner
 
 @Composable
 fun HomeScreen(
-    songs: List<SongEntity>,
+    deviceTracks: List<DeviceAudioTrack>,
+    preparedSongs: List<SongEntity>,
+    hasAudioPermission: Boolean,
+    isScanningDevice: Boolean,
     importState: ImportUiState,
     selectedLanguage: KaraokeLanguage,
     onSelectLanguage: (KaraokeLanguage) -> Unit,
-    onImportFile: (android.net.Uri, Boolean) -> Unit,
-    onOpenLibrary: () -> Unit,
-    onOpenPlayer: (String) -> Unit,
-    onOpenEditor: (String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onPrepareSong: (SongEntity) -> Unit
+    onPermissionGranted: () -> Unit,
+    onRefreshDeviceMusic: () -> Unit,
+    onKaraokeDeviceTrack: (DeviceAudioTrack) -> Unit,
+    onImportFile: (android.net.Uri) -> Unit,
+    onOpenPrepare: (String) -> Unit,
+    onOpenPlayer: (String) -> Unit
 ) {
-    var autoRunAi by remember { mutableStateOf(true) }
+    var query by remember { mutableStateOf("") }
+
+    val audioPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onPermissionGranted()
+    }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let { onImportFile(it, autoRunAi) }
+        uri?.let(onImportFile)
+    }
+
+    val preparedByUri = remember(preparedSongs) {
+        preparedSongs.associateBy { it.originalUri }
+    }
+
+    val filteredTracks = remember(deviceTracks, query) {
+        if (query.isBlank()) deviceTracks else deviceTracks.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.artist.contains(query, ignoreCase = true)
+        }
     }
 
     LazyColumn(
@@ -93,50 +113,56 @@ fun HomeScreen(
             .fillMaxSize()
             .background(StageColors.Background),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.linearGradient(
-                            colors = listOf(
-                                StageColors.SurfaceVariant,
-                                StageColors.Surface
-                            )
+                            colors = listOf(StageColors.SurfaceVariant, StageColors.Surface)
                         )
                     )
-                    .padding(20.dp)
+                    .padding(18.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = null,
-                            tint = StageColors.SaffronGold,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "DesiKaraoke AI",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = StageColors.TextPrimary
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = null,
+                                tint = StageColors.SaffronGold,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "DesiKaraoke Stage",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { mediaPicker.launch(arrayOf("audio/*", "video/*")) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Import MP4/File", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
+
                     Text(
-                        text = "Your music. Your language. Your stage.\n100% offline Hindi & Bhojpuri karaoke studio.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Tap Karaoke on any song on your phone to remove vocals & extract timestamped lyrics.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = StageColors.TextSecondary
                     )
 
-                    Text(
-                        text = "Target Lyrics Language",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = StageColors.SaffronGold
-                    )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -150,36 +176,6 @@ fun HomeScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                autoRunAi = true
-                                mediaPicker.launch(arrayOf("audio/*", "video/*"))
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = StageColors.SaffronGold)
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import & AI Prep", color = StageColors.Background)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                autoRunAi = false
-                                mediaPicker.launch(arrayOf("audio/*", "video/*"))
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import Only")
-                        }
-                    }
-
                     if (importState.isImporting) {
                         LinearProgressIndicator(
                             progress = { importState.importProgress },
@@ -187,7 +183,7 @@ fun HomeScreen(
                             color = StageColors.MintTeal
                         )
                         Text(
-                            text = importState.statusMessage ?: "Importing...",
+                            text = importState.statusMessage ?: "Loading...",
                             style = MaterialTheme.typography.bodySmall,
                             color = StageColors.MintTeal
                         )
@@ -199,100 +195,193 @@ fun HomeScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                QuickNavCard(
-                    title = "My Library",
-                    subtitle = "${songs.size} songs",
-                    icon = Icons.Default.LibraryMusic,
-                    onClick = onOpenLibrary,
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = "Device Music (${deviceTracks.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                QuickNavCard(
-                    title = "Models & Lexicon",
-                    subtitle = "MDX-Net · Whisper · Bhojpuri",
-                    icon = Icons.Default.Settings,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f)
-                )
+                if (hasAudioPermission) {
+                    IconButton(onClick = onRefreshDeviceMusic) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Rescan device music")
+                    }
+                }
             }
         }
 
-        item {
-            Text(
-                text = "Recent Songs",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = StageColors.TextPrimary
-            )
-        }
-
-        if (songs.isEmpty()) {
+        if (!hasAudioPermission) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = StageColors.Surface),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            Icons.Default.MusicNote,
+                            Icons.Default.FolderOpen,
                             contentDescription = null,
-                            tint = StageColors.TextSecondary,
+                            tint = StageColors.SaffronGold,
                             modifier = Modifier.size(40.dp)
                         )
                         Text(
-                            "No songs yet",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = StageColors.TextPrimary
+                            "Allow Music Library Access",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Pick any local MP3, WAV, M4A, MP4, or MKV file to extract audio, remove vocals, and sing.",
+                            "Grant audio access to automatically display every song stored on your phone with a one-tap Karaoke button.",
                             style = MaterialTheme.typography.bodySmall,
                             color = StageColors.TextSecondary
                         )
+                        Button(
+                            onClick = { audioPermLauncher.launch(DeviceMusicScanner.requiredAudioPermission()) },
+                            colors = ButtonDefaults.buttonColors(containerColor = StageColors.SaffronGold)
+                        ) {
+                            Text("Show My Device Songs", color = StageColors.Background)
+                        }
                     }
                 }
             }
         } else {
-            items(songs.take(6), key = { it.id }) { song ->
-                SongCard(
-                    song = song,
-                    onPlay = { onOpenPlayer(song.id) },
-                    onPrepare = { onPrepareSong(song) },
-                    onEditLyrics = { onOpenEditor(song.id) },
-                    onCancel = null,
-                    onExport = null,
-                    onDelete = null
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search songs on your phone...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
-    }
-}
 
-@Composable
-private fun QuickNavCard(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier.clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = StageColors.Surface),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = StageColors.SaffronGold)
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = StageColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (isScanningDevice) {
+                item {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = StageColors.SaffronGold)
+                }
+            } else if (filteredTracks.isEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = StageColors.Surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.MusicNote, contentDescription = null, tint = StageColors.TextSecondary)
+                            Text("No local audio files found", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Use 'Import MP4/File' above to pick any MP3, M4A, WAV, or MP4.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StageColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(filteredTracks, key = { it.mediaStoreId }) { track ->
+                    val existing = preparedByUri[track.contentUri.toString()]
+                    val status = existing?.let { ProcessingStatus.fromString(it.processingStatus) }
+                    val isReady = status == ProcessingStatus.KARAOKE_READY
+                    val isWorking = status in setOf(
+                        ProcessingStatus.EXTRACTING_AUDIO,
+                        ProcessingStatus.SEPARATING,
+                        ProcessingStatus.TRANSCRIBING,
+                        ProcessingStatus.ALIGNING
+                    )
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = StageColors.Surface),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = StageColors.SurfaceVariant,
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        tint = if (isReady) StageColors.MintTeal else StageColors.SaffronGold
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${track.artist} · ${formatTimeMs(track.durationMs)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StageColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (existing != null) {
+                                    Text(
+                                        text = existing.stageMessage ?: status?.label.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isReady) StageColors.MintTeal else StageColors.SaffronGold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    when {
+                                        isReady && existing != null -> onOpenPlayer(existing.id)
+                                        isWorking && existing != null -> onOpenPrepare(existing.id)
+                                        else -> onKaraokeDeviceTrack(track)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isReady) StageColors.MintTeal else StageColors.MagentaStage
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isReady) Icons.Default.Mic else Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = if (isReady) StageColors.Background else StageColors.TextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = when {
+                                        isReady -> "Sing"
+                                        isWorking -> "Progress"
+                                        else -> "Karaoke"
+                                    },
+                                    color = if (isReady) StageColors.Background else StageColors.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -301,6 +390,7 @@ private fun QuickNavCard(
 fun LibraryScreen(
     songs: List<SongEntity>,
     onOpenPlayer: (String) -> Unit,
+    onOpenPrepare: (String) -> Unit,
     onOpenEditor: (String) -> Unit,
     onPrepareSong: (SongEntity) -> Unit,
     onCancelPrep: (String) -> Unit,
@@ -334,14 +424,14 @@ fun LibraryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Song Library (${songs.size})",
+            text = "My Karaoke Songs (${songs.size})",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Search imported songs...") },
+            placeholder = { Text("Search prepared karaoke songs...") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -353,7 +443,11 @@ fun LibraryScreen(
                 SongCard(
                     song = song,
                     onPlay = { onOpenPlayer(song.id) },
-                    onPrepare = { onPrepareSong(song) },
+                    onPrepare = {
+                        onPrepareSong(song)
+                        onOpenPrepare(song.id)
+                    },
+                    onViewProgress = { onOpenPrepare(song.id) },
                     onEditLyrics = { onOpenEditor(song.id) },
                     onCancel = { onCancelPrep(song.id) },
                     onExport = {
@@ -372,6 +466,7 @@ fun SongCard(
     song: SongEntity,
     onPlay: () -> Unit,
     onPrepare: () -> Unit,
+    onViewProgress: () -> Unit,
     onEditLyrics: () -> Unit,
     onCancel: (() -> Unit)?,
     onExport: (() -> Unit)?,
@@ -440,6 +535,11 @@ fun SongCard(
                     modifier = Modifier.fillMaxWidth(),
                     color = StageColors.MagentaStage
                 )
+                Text(
+                    text = song.stageMessage ?: "Preparing...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StageColors.SaffronGold
+                )
             }
 
             if (!song.errorMessage.isNullOrBlank()) {
@@ -463,16 +563,19 @@ fun SongCard(
                     Text(if (status == ProcessingStatus.KARAOKE_READY) "Sing" else "Play")
                 }
 
-                if (inProgress && onCancel != null) {
-                    AssistChip(
-                        onClick = onCancel,
-                        label = { Text("Cancel") },
-                        leadingIcon = { Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    )
+                if (inProgress) {
+                    AssistChip(onClick = onViewProgress, label = { Text("Progress") })
+                    if (onCancel != null) {
+                        AssistChip(
+                            onClick = onCancel,
+                            label = { Text("Cancel") },
+                            leadingIcon = { Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        )
+                    }
                 } else if (status != ProcessingStatus.KARAOKE_READY) {
                     AssistChip(
                         onClick = onPrepare,
-                        label = { Text(if (status == ProcessingStatus.FAILED) "Retry AI" else "Run AI Prep") },
+                        label = { Text(if (status == ProcessingStatus.FAILED) "Retry Karaoke" else "Karaoke AI") },
                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
                 }

@@ -20,6 +20,7 @@ import kotlin.math.min
  */
 class MdxNetSeparator(
     private val modelStorage: ModelStorage,
+    private val aiSettingsStore: AiSettingsStore? = null,
     private val preferredModelFilename: String = "UVR_MDXNET_KARA_2.onnx",
     private val nFft: Int = 6144,
     private val hopLength: Int = 1024,
@@ -46,8 +47,9 @@ class MdxNetSeparator(
         }
 
         try {
+            val useOnnx = aiSettingsStore?.snapshot()?.separationBackend != SeparationBackend.DSP_FAST
             val modelFile = modelStorage.modelFile("separation", preferredModelFilename)
-            if (modelFile.exists() && modelFile.length() > 1024L) {
+            if (useOnnx && modelFile.exists() && modelFile.length() > 1024L) {
                 runCatching {
                     separateWithOnnxMdxNetStreaming(
                         inputWav = canonicalInput,
@@ -111,7 +113,9 @@ class MdxNetSeparator(
         val window = FftUtils.hannWindow(nFft)
         val env = OrtEnvironment.getEnvironment()
         val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(4)
+            setIntraOpNumThreads(2)
+            setMemoryPatternOptimization(false)
+            setCPUArenaAllocator(false)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
 

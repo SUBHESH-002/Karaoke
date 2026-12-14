@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
 import com.desikaraoke.app.worker.SongPreparationWorker
+import com.desikaraoke.core.ai.AiConfigSnapshot
+import com.desikaraoke.core.ai.AiSettingsStore
 import com.desikaraoke.core.ai.BhojpuriLanguageCorrector
 import com.desikaraoke.core.ai.CatalogModelSpec
 import com.desikaraoke.core.ai.DeviceHardwareProfile
@@ -15,6 +17,8 @@ import com.desikaraoke.core.ai.LexiconSuggestion
 import com.desikaraoke.core.ai.LrcCodec
 import com.desikaraoke.core.ai.LyricsAligner
 import com.desikaraoke.core.ai.ModelManager
+import com.desikaraoke.core.ai.SeparationBackend
+import com.desikaraoke.core.ai.SttBackend
 import com.desikaraoke.core.common.IndexedLyricsTimeline
 import com.desikaraoke.core.common.KaraokeLanguage
 import com.desikaraoke.core.common.KaraokeLyricsDocument
@@ -26,6 +30,8 @@ import com.desikaraoke.core.database.RecordingSessionEntity
 import com.desikaraoke.core.database.SongDao
 import com.desikaraoke.core.database.SongEntity
 import com.desikaraoke.core.media.AudioPlayerManager
+import com.desikaraoke.core.media.DeviceAudioTrack
+import com.desikaraoke.core.media.DeviceMusicScanner
 import com.desikaraoke.core.media.KaraokeMixerRecorder
 import com.desikaraoke.core.media.MicMixerState
 import com.desikaraoke.core.media.PlaybackState
@@ -33,6 +39,7 @@ import com.desikaraoke.core.media.VideoAudioExtractor
 import com.desikaraoke.core.storage.SongStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +65,7 @@ class LibraryViewModel @Inject constructor(
     private val songDao: SongDao,
     private val songStorage: SongStorage,
     private val extractor: VideoAudioExtractor,
+    private val musicScanner: DeviceMusicScanner,
     private val modelManager: ModelManager,
     private val workManager: WorkManager
 ) : ViewModel() {
@@ -65,19 +73,131 @@ class LibraryViewModel @Inject constructor(
     val songs: StateFlow<List<SongEntity>> = songDao.observeAllSongs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _deviceTracks = MutableStateFlow<List<DeviceAudioTrack>>(emptyList())
+    val deviceTracks: StateFlow<List<DeviceAudioTrack>> = _deviceTracks.asStateFlow()
+
+    private val _hasAudioPermission = MutableStateFlow(musicScanner.hasAudioPermission())
+    val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
+
+    private val _isScanningDevice = MutableStateFlow(false)
+    val isScanningDevice: StateFlow<Boolean> = _isScanningDevice.asStateFlow()
+
     private val _importState = MutableStateFlow(ImportUiState())
     val importState: StateFlow<ImportUiState> = _importState.asStateFlow()
 
     private val _selectedLanguage = MutableStateFlow(KaraokeLanguage.HINDI_DEVANAGARI)
     val selectedLanguage: StateFlow<KaraokeLanguage> = _selectedLanguage.asStateFlow()
 
+    init {
+        if (_hasAudioPermission.value) {
+            refreshDeviceMusic()
+        }
+    }
+
+    fun refreshDeviceMusic() {
+        val granted = musicScanner.hasAudioPermission()
+        _hasAudioPermission.value = granted
+        if (!granted) return
+        viewModelScope.launch {
+            _isScanningDevice.value = true
+            _deviceTracks.value = musicScanner.scanDeviceMusic()
+            _isScanningDevice.value = false
+        }
+    }
+
     fun setLanguage(language: KaraokeLanguage) {
         _selectedLanguage.value = language
     }
 
-    fun importMedia(uri: Uri, startAiImmediately: Boolean) {
+    fun startKaraokeForDeviceTrack(
+        track: DeviceAudioTrack,
+        onNavigate: (songId: String, alreadyReady: Boolean) -> Unit
+    ) {
         viewModelScope.launch {
-            _importState.value = ImportUiState(isImporting = true, importProgress = 0.05f, statusMessage = "Copying media...")
+            val existing = songDao.getByOriginalUri(track.contentUri.toString())
+            if (existing != null) {
+                val status = ProcessingStatus.fromString(existing.processingStatus)
+                if (status == ProcessingStatus.KARAOKE_READY) {
+                    onNavigate(existing.id, true)
+                    return@launch
+                }
+                if (status in setOf(
+                        ProcessingStatus.IMPORTED,
+                        ProcessingStatus.AUDIO_READY,
+                        ProcessingStatus.FAILED,
+                        ProcessingStatus.CANCELLED
+                    )
+                ) {
+                    prepareSong(existing, _selectedLanguage.value)
+                }
+                onNavigate(existing.id, false)
+                return@launch
+            }
+
+            _importState.value = ImportUiState(
+                isImporting = true,
+                importProgress = 0.2f,
+                statusMessage = "Loading \"${track.title}\"..."
+            )
+            runCatching {
+                val songId = UUID.randomUUID().toString()
+                val rawExt = track.displayName.substringAfterLast('.', "mp3").lowercase()
+                val copiedOriginal = songStorage.copyUriToSongOriginal(
+                    songId = songId,
+                    sourceUri = track.contentUri,
+                    fallbackExtension = rawExt
+                ) { p ->
+                    _importState.update { it.copy(importProgress = (0.2f + p * 0.7f).coerceIn(0.2f, 0.9f)) }
+                }
+
+                val now = System.currentTimeMillis()
+                val entity = SongEntity(
+                    id = songId,
+                    title = track.title,
+                    originalUri = track.contentUri.toString(),
+                    originalPath = copiedOriginal.absolutePath,
+                    extractedAudioPath = null,
+                    durationMs = track.durationMs,
+                    fileType = rawExt,
+                    vocalsPath = null,
+                    instrumentalPath = null,
+                    lyricsPath = null,
+                    language = _selectedLanguage.value.code,
+                    processingStatus = ProcessingStatus.IMPORTED.name,
+                    processingProgress = 0.02f,
+                    separationProgress = 0f,
+                    transcriptionProgress = 0f,
+                    stageMessage = "Queued for Karaoke AI...",
+                    createdAt = now,
+                    updatedAt = now
+                )
+                songDao.upsert(entity)
+                SongPreparationWorker.enqueue(
+                    workManager = workManager,
+                    songId = songId,
+                    language = _selectedLanguage.value,
+                    whisperModelId = modelManager.getSelectedWhisperModelId()
+                )
+                entity
+            }.onSuccess { entity ->
+                _importState.value = ImportUiState(isImporting = false)
+                onNavigate(entity.id, false)
+            }.onFailure { err ->
+                _importState.value = ImportUiState(
+                    isImporting = false,
+                    errorMessage = err.message ?: "Unable to read selected song"
+                )
+            }
+        }
+    }
+
+    fun importMedia(
+        uri: Uri,
+        startAiImmediately: Boolean,
+        onCreated: ((songId: String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            _importState.value = ImportUiState(isImporting = true, importProgress = 0.1f, statusMessage = "Copying media...")
             runCatching {
                 runCatching {
                     context.contentResolver.takePersistableUriPermission(
@@ -96,31 +216,28 @@ class LibraryViewModel @Inject constructor(
                     sourceUri = uri,
                     fallbackExtension = rawExt
                 ) { p ->
-                    _importState.update { it.copy(importProgress = (p * 0.5f).coerceIn(0.05f, 0.5f)) }
+                    _importState.update { it.copy(importProgress = (0.1f + p * 0.7f).coerceIn(0.1f, 0.8f)) }
                 }
 
-                _importState.update { it.copy(importProgress = 0.6f, statusMessage = "Extracting audio...") }
-                val extractedWav = songStorage.extractedWavFile(songId)
-                extractor.decodeToCanonicalWav(copiedOriginal, extractedWav) { p ->
-                    _importState.update { it.copy(importProgress = 0.6f + p * 0.35f) }
-                }
-
-                val meta = extractor.extractMetadata(extractedWav, cleanTitle)
+                val meta = extractor.extractMetadata(copiedOriginal, cleanTitle)
                 val now = System.currentTimeMillis()
                 val entity = SongEntity(
                     id = songId,
                     title = meta.title ?: cleanTitle,
                     originalUri = uri.toString(),
                     originalPath = copiedOriginal.absolutePath,
-                    extractedAudioPath = extractedWav.absolutePath,
+                    extractedAudioPath = null,
                     durationMs = meta.durationMs,
                     fileType = rawExt,
                     vocalsPath = null,
                     instrumentalPath = null,
                     lyricsPath = null,
                     language = _selectedLanguage.value.code,
-                    processingStatus = ProcessingStatus.AUDIO_READY.name,
-                    processingProgress = if (startAiImmediately) 0.25f else 1f,
+                    processingStatus = ProcessingStatus.IMPORTED.name,
+                    processingProgress = 0.02f,
+                    separationProgress = 0f,
+                    transcriptionProgress = 0f,
+                    stageMessage = if (startAiImmediately) "Queued for Karaoke AI..." else "Imported",
                     createdAt = now,
                     updatedAt = now
                 )
@@ -141,6 +258,7 @@ class LibraryViewModel @Inject constructor(
                     importProgress = 1f,
                     statusMessage = "Imported \"${song.title}\""
                 )
+                onCreated?.invoke(song.id)
             }.onFailure { err ->
                 _importState.value = ImportUiState(
                     isImporting = false,
@@ -149,6 +267,8 @@ class LibraryViewModel @Inject constructor(
             }
         }
     }
+
+    fun observeSong(songId: String): Flow<SongEntity?> = songDao.observeSong(songId)
 
     fun prepareSong(song: SongEntity, language: KaraokeLanguage = KaraokeLanguage.fromCode(song.language)) {
         SongPreparationWorker.enqueue(
@@ -162,7 +282,15 @@ class LibraryViewModel @Inject constructor(
     fun cancelPreparation(songId: String) {
         SongPreparationWorker.cancel(workManager, songId)
         viewModelScope.launch {
-            songDao.updateStatus(songId, ProcessingStatus.CANCELLED.name, 0f, "Cancelled")
+            songDao.updateStageProgress(
+                songId = songId,
+                status = ProcessingStatus.CANCELLED.name,
+                progress = 0f,
+                separationProgress = 0f,
+                transcriptionProgress = 0f,
+                stageMessage = "Cancelled",
+                errorMessage = "Cancelled"
+            )
         }
     }
 
@@ -191,8 +319,12 @@ data class PlayerUiState(
     val song: SongEntity? = null,
     val lyricsDoc: KaraokeLyricsDocument? = null,
     val activePosition: IndexedLyricsTimeline.ActivePosition = IndexedLyricsTimeline.ActivePosition(-1, -1, null, null, null, 0f),
+    val prevLine: LyricLine? = null,
+    val upcomingLines: List<LyricLine> = emptyList(),
     val playback: PlaybackState = PlaybackState(),
     val mic: MicMixerState = MicMixerState(),
+    val isVoiceRecognized: Boolean = false,
+    val singingScore: Int = 0,
     val recordings: List<RecordingSessionEntity> = emptyList(),
     val isMixingRecording: Boolean = false,
     val lastRecordingMessage: String? = null
@@ -214,6 +346,8 @@ class PlayerViewModel @Inject constructor(
     private val _recordings = MutableStateFlow<List<RecordingSessionEntity>>(emptyList())
     private val _isMixing = MutableStateFlow(false)
     private val _message = MutableStateFlow<String?>(null)
+    private val _singingScore = MutableStateFlow(0)
+    private var lastScoredBucket = -1L
 
     val uiState: StateFlow<PlayerUiState> = combine(
         _song,
@@ -222,13 +356,37 @@ class PlayerViewModel @Inject constructor(
         mixerRecorder.state,
         combine(_recordings, _isMixing, _message) { r, m, msg -> Triple(r, m, msg) }
     ) { song, doc, playback, mic, extra ->
-        val active = _timeline.value.findAt(playback.positionMs / 1000.0)
+        val tl = _timeline.value
+        val active = tl.findAt(playback.positionMs / 1000.0)
+        val lines = tl.lines
+        val prevLine = if (active.lineIndex > 0) lines.getOrNull(active.lineIndex - 1) else null
+        val upcomingStart = if (active.lineIndex >= 0) active.lineIndex + 1 else {
+            val idx = lines.indexOfFirst { it.startSec >= playback.positionMs / 1000.0 }
+            if (idx >= 0) idx else lines.size
+        }
+        val upcoming = if (upcomingStart in lines.indices) {
+            lines.subList(upcomingStart, (upcomingStart + 2).coerceAtMost(lines.size))
+        } else emptyList()
+
+        val voiceActive = mic.isRecording && mic.micLevel > 0.045f
+        if (voiceActive && active.line != null && playback.isPlaying) {
+            val bucket = playback.positionMs / 500L
+            if (bucket != lastScoredBucket) {
+                lastScoredBucket = bucket
+                _singingScore.update { (it + 2).coerceAtMost(100) }
+            }
+        }
+
         PlayerUiState(
             song = song,
             lyricsDoc = doc,
             activePosition = active,
+            prevLine = prevLine,
+            upcomingLines = upcoming,
             playback = playback,
             mic = mic,
+            isVoiceRecognized = voiceActive,
+            singingScore = _singingScore.value,
             recordings = extra.first,
             isMixingRecording = extra.second,
             lastRecordingMessage = extra.third
@@ -242,6 +400,8 @@ class PlayerViewModel @Inject constructor(
             return
         }
         _songId.value = songId
+        _singingScore.value = 0
+        lastScoredBucket = -1L
 
         viewModelScope.launch {
             songDao.observeSong(songId).collect { entity ->
@@ -294,7 +454,6 @@ class PlayerViewModel @Inject constructor(
     fun setSpeed(speed: Float) = playerManager.setSpeed(speed)
     fun setMicMonitoring(enabled: Boolean) = mixerRecorder.setMonitoringEnabled(enabled)
     fun setMicGain(gain: Float) = mixerRecorder.setMicGain(gain)
-    fun refreshHeadphones() = mixerRecorder.refreshHeadphoneStatus()
 
     fun toggleRecording() {
         val song = _song.value ?: return
@@ -576,9 +735,10 @@ class LyricsEditorViewModel @Inject constructor(
 
 data class SettingsUiState(
     val hardwareProfile: DeviceHardwareProfile? = null,
+    val aiConfig: AiConfigSnapshot? = null,
     val specs: List<CatalogModelSpec> = emptyList(),
     val downloadedIds: Set<String> = emptySet(),
-    val selectedWhisperModelId: String = "whisper-base-q5",
+    val selectedWhisperModelId: String = "whisper-tiny-q5",
     val downloadProgress: Map<String, Float> = emptyMap(),
     val vocabulary: DialectVocabulary = DialectVocabulary(),
     val message: String? = null
@@ -587,6 +747,7 @@ data class SettingsUiState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val modelManager: ModelManager,
+    private val aiSettingsStore: AiSettingsStore,
     private val corrector: BhojpuriLanguageCorrector
 ) : ViewModel() {
 
@@ -600,9 +761,11 @@ class SettingsViewModel @Inject constructor(
             val specs = modelManager.loadCatalogSpecs()
             val vocab = corrector.loadVocabulary()
             val selectedWhisper = modelManager.getSelectedWhisperModelId()
+            val cfg = aiSettingsStore.snapshot()
             _state.update {
                 it.copy(
                     hardwareProfile = profile,
+                    aiConfig = cfg,
                     specs = specs,
                     selectedWhisperModelId = selectedWhisper,
                     vocabulary = vocab
@@ -613,6 +776,28 @@ class SettingsViewModel @Inject constructor(
                 _state.update { it.copy(downloadedIds = downloaded) }
             }
         }
+    }
+
+    fun setSeparationBackend(backend: SeparationBackend) {
+        aiSettingsStore.setSeparationBackend(backend)
+        _state.update { it.copy(aiConfig = aiSettingsStore.snapshot(), message = "Separation: ${backend.label}") }
+    }
+
+    fun setSttBackend(backend: SttBackend) {
+        aiSettingsStore.setSttBackend(backend)
+        _state.update { it.copy(aiConfig = aiSettingsStore.snapshot(), message = "Lyrics STT: ${backend.label}") }
+    }
+
+    fun setAutoDownload(enabled: Boolean) {
+        aiSettingsStore.setAutoDownloadOnKaraoke(enabled)
+        _state.update { it.copy(aiConfig = aiSettingsStore.snapshot()) }
+    }
+
+    fun saveApiKeys(groq: String, openAi: String, gemini: String) {
+        aiSettingsStore.setGroqApiKey(groq)
+        aiSettingsStore.setOpenAiApiKey(openAi)
+        aiSettingsStore.setGeminiApiKey(gemini)
+        _state.update { it.copy(aiConfig = aiSettingsStore.snapshot(), message = "API keys saved locally") }
     }
 
     fun selectWhisperModel(spec: CatalogModelSpec) {

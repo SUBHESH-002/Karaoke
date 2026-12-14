@@ -27,7 +27,9 @@ private data class NativeWhisperSegment(
 class WhisperTranscriber(
     private val modelStorage: ModelStorage,
     private val languageCorrector: BhojpuriLanguageCorrector,
-    private val aligner: LyricsAligner
+    private val aligner: LyricsAligner,
+    private val aiSettingsStore: AiSettingsStore? = null,
+    private val cloudSttClient: CloudSttClient? = null
 ) : LyricsTranscriber {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -38,7 +40,26 @@ class WhisperTranscriber(
         modelId: String?,
         onProgress: (Float) -> Unit
     ): TranscriptionResult = withContext(Dispatchers.Default) {
-        onProgress(0.1f)
+        onProgress(0.05f)
+        val aiCfg = aiSettingsStore?.snapshot()
+        if (aiCfg != null && aiCfg.sttBackend != SttBackend.ON_DEVICE_WHISPER && cloudSttClient != null) {
+            val apiKey = when (aiCfg.sttBackend) {
+                SttBackend.CLOUD_GROQ -> aiCfg.groqApiKey
+                SttBackend.CLOUD_OPENAI -> aiCfg.openAiApiKey
+                SttBackend.CLOUD_GEMINI -> aiCfg.geminiApiKey
+                SttBackend.ON_DEVICE_WHISPER -> ""
+            }
+            if (apiKey.isNotBlank()) {
+                return@withContext cloudSttClient.transcribe(
+                    audioWav = vocalsWav,
+                    backend = aiCfg.sttBackend,
+                    apiKey = apiKey,
+                    language = language,
+                    onProgress = onProgress
+                )
+            }
+        }
+
         val info = WavUtils.readWavInfo(vocalsWav)
         val durationSec = info.durationSec.coerceAtLeast(1.0)
 
@@ -49,8 +70,8 @@ class WhisperTranscriber(
                 "whisper-small-q5" -> "ggml-small-q5_1.bin"
                 else -> null
             },
-            "ggml-base-q5_1.bin",
             "ggml-tiny-q5_1.bin",
+            "ggml-base-q5_1.bin",
             "ggml-small-q5_1.bin"
         ).distinct()
 
