@@ -59,17 +59,13 @@ class VideoAudioExtractor(private val context: Context) {
         onProgress: (Float) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
         if (inputFile.extension.equals("wav", ignoreCase = true)) {
-            val wav = WavUtils.readWav(inputFile)
-            val resampled = WavUtils.resampleInterleaved(
-                input = wav.samples,
-                inputSampleRate = wav.sampleRate,
-                inputChannels = wav.channels,
+            WavUtils.streamResampleAndNormalize(
+                inputWav = inputFile,
+                outputWav = outputWavFile,
                 targetSampleRate = CANONICAL_SAMPLE_RATE,
-                targetChannels = CANONICAL_CHANNELS
+                targetChannels = CANONICAL_CHANNELS,
+                onProgress = onProgress
             )
-            val normalized = WavUtils.normalizePeak(resampled)
-            WavUtils.writeWavFloatPcm16(outputWavFile, CANONICAL_SAMPLE_RATE, CANONICAL_CHANNELS, normalized)
-            onProgress(1f)
             return@withContext outputWavFile
         }
 
@@ -174,21 +170,22 @@ class VideoAudioExtractor(private val context: Context) {
                 WavUtils.writePcm16Header(raf, sourceSampleRate, sourceChannels, totalPcmBytes)
             }
 
-            // Resample/normalize to canonical 44.1 kHz Stereo
+            // Stream-resample/normalize to canonical 44.1 kHz Stereo without loading whole song into RAM
             if (sourceSampleRate == CANONICAL_SAMPLE_RATE && sourceChannels == CANONICAL_CHANNELS) {
                 if (outputWavFile.exists()) outputWavFile.delete()
-                tempRawFile.renameTo(outputWavFile)
+                if (!tempRawFile.renameTo(outputWavFile)) {
+                    tempRawFile.copyTo(outputWavFile, overwrite = true)
+                    tempRawFile.delete()
+                }
             } else {
-                val decoded = WavUtils.readWav(tempRawFile)
-                val canonical = WavUtils.resampleInterleaved(
-                    input = decoded.samples,
-                    inputSampleRate = decoded.sampleRate,
-                    inputChannels = decoded.channels,
+                WavUtils.streamResampleAndNormalize(
+                    inputWav = tempRawFile,
+                    outputWav = outputWavFile,
                     targetSampleRate = CANONICAL_SAMPLE_RATE,
                     targetChannels = CANONICAL_CHANNELS
-                )
-                val normalized = WavUtils.normalizePeak(canonical)
-                WavUtils.writeWavFloatPcm16(outputWavFile, CANONICAL_SAMPLE_RATE, CANONICAL_CHANNELS, normalized)
+                ) { p ->
+                    onProgress((0.9f + p * 0.1f).coerceIn(0.9f, 1f))
+                }
                 tempRawFile.delete()
             }
 

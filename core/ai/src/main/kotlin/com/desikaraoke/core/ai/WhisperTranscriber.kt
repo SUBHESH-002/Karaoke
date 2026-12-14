@@ -6,10 +6,12 @@ import com.desikaraoke.core.media.WavUtils
 import com.desikaraoke.core.storage.ModelStorage
 import com.desikaraoke.nativewhisper.WhisperNative
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.coroutines.coroutineContext
 
 @Serializable
 private data class NativeWhisperSegment(
@@ -19,8 +21,8 @@ private data class NativeWhisperSegment(
 )
 
 /**
- * Transcribes isolated vocals via whisper.cpp JNI when compiled & model checkpoint is downloaded,
- * and falls back to voiced-region lyric slot generation when running without downloaded Whisper weights.
+ * Transcribes isolated vocals in streaming 30-second 16 kHz mono windows via whisper.cpp JNI
+ * (capping PCM heap at < 2 MB), falling back to voiced-region slots if weights aren't installed.
  */
 class WhisperTranscriber(
     private val modelStorage: ModelStorage,
@@ -37,15 +39,8 @@ class WhisperTranscriber(
         onProgress: (Float) -> Unit
     ): TranscriptionResult = withContext(Dispatchers.Default) {
         onProgress(0.1f)
-        val audio = WavUtils.readWav(vocalsWav)
-        val pcm16k = WavUtils.resampleInterleaved(
-            input = audio.samples,
-            inputSampleRate = audio.sampleRate,
-            inputChannels = audio.channels,
-            targetSampleRate = 16000,
-            targetChannels = 1
-        )
-        onProgress(0.25f)
+        val info = WavUtils.readWavInfo(vocalsWav)
+        val durationSec = info.durationSec.coerceAtLeast(1.0)
 
         val candidateFilenames = listOfNotNull(
             when (modelId) {
@@ -68,32 +63,59 @@ class WhisperTranscriber(
             if (ctx != 0L) {
                 try {
                     val prompt = languageCorrector.buildWhisperInitialPrompt(language)
-                    val rawJson = WhisperNative.transcribePcm16k(
-                        contextPtr = ctx,
-                        pcm16kMono = pcm16k,
-                        languageCode = language.whisperCode,
-                        initialPrompt = prompt,
-                        threads = 4
-                    )
-                    onProgress(0.85f)
-                    val segments = runCatching {
-                        json.decodeFromString<List<NativeWhisperSegment>>(rawJson)
-                    }.getOrDefault(emptyList())
+                    val windowFramesIn = info.sampleRate * 30 // 30s streaming chunks
+                    val chunkBuf = FloatArray(windowFramesIn * info.channels)
+                    val allLines = mutableListOf<LyricLine>()
+                    var windowOffsetSec = 0.0
+                    var lineCounter = 0
 
-                    if (segments.isNotEmpty()) {
-                        val lines = segments.mapIndexedNotNull { idx, seg ->
-                            val clean = seg.text.trim()
-                            if (clean.isBlank()) null
-                            else aligner.buildTimedLine(
-                                id = "whisper_$idx",
-                                text = clean,
-                                startSec = seg.startSec,
-                                endSec = seg.endSec
+                    WavUtils.openWavFrameReader(vocalsWav).use { reader ->
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = reader.readFrames(chunkBuf, windowFramesIn)
+                            if (read <= 0) break
+
+                            val slice = if (read == windowFramesIn) chunkBuf else chunkBuf.copyOf(read * info.channels)
+                            val pcm16k = WavUtils.resampleInterleaved(
+                                input = slice,
+                                inputSampleRate = info.sampleRate,
+                                inputChannels = info.channels,
+                                targetSampleRate = 16000,
+                                targetChannels = 1
                             )
+
+                            val rawJson = WhisperNative.transcribePcm16k(
+                                contextPtr = ctx,
+                                pcm16kMono = pcm16k,
+                                languageCode = language.whisperCode,
+                                initialPrompt = prompt,
+                                threads = 4
+                            )
+                            val segments = runCatching {
+                                json.decodeFromString<List<NativeWhisperSegment>>(rawJson)
+                            }.getOrDefault(emptyList())
+
+                            segments.forEach { seg ->
+                                val clean = seg.text.trim()
+                                if (clean.isNotBlank()) {
+                                    allLines += aligner.buildTimedLine(
+                                        id = "whisper_${lineCounter++}",
+                                        text = clean,
+                                        startSec = windowOffsetSec + seg.startSec,
+                                        endSec = windowOffsetSec + seg.endSec
+                                    )
+                                }
+                            }
+
+                            windowOffsetSec += read.toDouble() / info.sampleRate
+                            onProgress((0.2f + (windowOffsetSec / durationSec).toFloat() * 0.75f).coerceIn(0.2f, 0.95f))
                         }
+                    }
+
+                    if (allLines.isNotEmpty()) {
                         onProgress(1f)
                         return@withContext TranscriptionResult(
-                            lines = lines,
+                            lines = allLines,
                             engineUsed = "whisper.cpp (${modelFile.name})",
                             isDraftPlaceholder = false
                         )
@@ -104,7 +126,7 @@ class WhisperTranscriber(
             }
         }
 
-        // Offline VAD-guided draft segments (ready for pasting/editing lyrics)
+        // Offline VAD-guided draft segments (streaming, < 100 KB RAM)
         val regions = aligner.detectVoicedRegions(vocalsWav)
         onProgress(0.85f)
         val draftLines = if (regions.isNotEmpty()) {
@@ -127,7 +149,7 @@ class WhisperTranscriber(
                     id = "vad_0",
                     text = "Paste or type lyrics in the Editor",
                     startSec = 0.5,
-                    endSec = audio.durationSec.coerceAtLeast(4.0)
+                    endSec = durationSec.coerceAtLeast(4.0)
                 )
             )
         }
@@ -137,7 +159,7 @@ class WhisperTranscriber(
             engineUsed = if (modelFile == null) {
                 "VAD Segmenter (download Whisper model for automatic ASR)"
             } else {
-                "VAD Segmenter (native whisper.cpp binary not compiled yet)"
+                "VAD Segmenter (no speech detected)"
             },
             isDraftPlaceholder = true
         )

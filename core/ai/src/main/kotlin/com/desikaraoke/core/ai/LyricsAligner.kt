@@ -10,7 +10,7 @@ import kotlin.math.sqrt
 
 /**
  * Aligns lyric text lines & words against the isolated vocal track's voice-activity energy envelope,
- * ensuring pasted or edited lyrics synchronize cleanly across singing segments and instrumental breaks.
+ * streaming the WAV file in small chunks to avoid heap spikes on long tracks.
  */
 class LyricsAligner {
 
@@ -35,7 +35,7 @@ class LyricsAligner {
         }
 
         val totalDur = if (vocalsWav.exists()) {
-            runCatching { WavUtils.readWav(vocalsWav).durationSec }.getOrDefault(fallbackDurationSec)
+            runCatching { WavUtils.readWavInfo(vocalsWav).durationSec }.getOrDefault(fallbackDurationSec)
         } else fallbackDurationSec.coerceAtLeast(10.0)
 
         alignTextLinesToRegions(textLines, regions, totalDur)
@@ -56,7 +56,6 @@ class LyricsAligner {
             listOf(VoicedRegion(startOffset, endOffset))
         }
 
-        // Map N lines proportionally onto active voiced regions by character weight
         val totalRegionDuration = usableRegions.sumOf { (it.endSec - it.startSec).coerceAtLeast(0.4) }
         val totalChars = textLines.sumOf { it.length.coerceAtLeast(1) }.toDouble()
 
@@ -114,39 +113,38 @@ class LyricsAligner {
     }
 
     fun detectVoicedRegions(vocalsWav: File): List<VoicedRegion> {
-        val audio = WavUtils.readWav(vocalsWav)
-        val mono = WavUtils.resampleInterleaved(
-            input = audio.samples,
-            inputSampleRate = audio.sampleRate,
-            inputChannels = audio.channels,
-            targetSampleRate = 16000,
-            targetChannels = 1
-        )
-        if (mono.isEmpty()) return emptyList()
-
-        val frameSize = 800 // 50 ms at 16 kHz
-        val numFrames = mono.size / frameSize
-        if (numFrames == 0) return emptyList()
-
-        val energies = FloatArray(numFrames)
+        val info = WavUtils.readWavInfo(vocalsWav)
+        val windowFrames = (info.sampleRate * 0.05).toInt().coerceAtLeast(1) // 50 ms
+        val inBuf = FloatArray(windowFrames * info.channels)
+        val energies = ArrayList<Float>((info.totalFrames / windowFrames).toInt().coerceAtLeast(16))
         var maxRms = 0f
-        for (f in 0 until numFrames) {
-            var sumSq = 0.0
-            val base = f * frameSize
-            for (i in 0 until frameSize) {
-                val s = mono[base + i]
-                sumSq += s * s
+
+        WavUtils.openWavFrameReader(vocalsWav).use { reader ->
+            while (true) {
+                val read = reader.readFrames(inBuf, windowFrames)
+                if (read <= 0) break
+                var sumSq = 0.0
+                for (f in 0 until read) {
+                    var mono = 0f
+                    for (c in 0 until info.channels) {
+                        mono += inBuf[f * info.channels + c]
+                    }
+                    mono /= info.channels
+                    sumSq += mono * mono
+                }
+                val rms = sqrt(sumSq / read).toFloat()
+                energies += rms
+                if (rms > maxRms) maxRms = rms
             }
-            val rms = sqrt(sumSq / frameSize).toFloat()
-            energies[f] = rms
-            if (rms > maxRms) maxRms = rms
         }
+
+        if (energies.isEmpty()) return emptyList()
 
         val threshold = (maxRms * 0.14f).coerceAtLeast(0.012f)
         val rawRegions = mutableListOf<VoicedRegion>()
         var activeStart = -1
 
-        for (f in 0 until numFrames) {
+        for (f in energies.indices) {
             val isVoiced = energies[f] >= threshold
             if (isVoiced && activeStart == -1) {
                 activeStart = f
@@ -159,11 +157,10 @@ class LyricsAligner {
         }
         if (activeStart != -1) {
             val s = activeStart * 0.05
-            val e = numFrames * 0.05
+            val e = energies.size * 0.05
             if (e - s >= 0.35) rawRegions += VoicedRegion(s, e)
         }
 
-        // Merge regions separated by tiny breath pauses (< 0.8s)
         val merged = mutableListOf<VoicedRegion>()
         for (r in rawRegions) {
             val last = merged.lastOrNull()
