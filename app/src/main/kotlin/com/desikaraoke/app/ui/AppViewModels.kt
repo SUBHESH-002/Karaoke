@@ -231,27 +231,17 @@ class PlayerViewModel @Inject constructor(
     fun loadSong(songId: String) {
         if (_songId.value == songId && _song.value != null) {
             refreshLyrics(songId)
+            _song.value?.let { bindAudioForSong(it) }
             return
         }
         _songId.value = songId
 
         viewModelScope.launch {
             songDao.observeSong(songId).collect { entity ->
-                val prevInst = _song.value?.instrumentalPath
+                val prevSong = _song.value
                 _song.value = entity
-                if (entity != null && (_song.value == null || prevInst != entity.instrumentalPath || playerManager.state.value.loadedTitle.isEmpty())) {
-                    val inst = entity.instrumentalPath?.let(::File)?.takeIf { it.exists() }
-                    val voc = entity.vocalsPath?.let(::File)?.takeIf { it.exists() }
-                    val extracted = entity.extractedAudioPath?.let(::File)?.takeIf { it.exists() }
-                    val original = File(entity.originalPath)
-
-                    if (inst != null) {
-                        playerManager.loadDualStems(inst, voc, entity.title)
-                    } else if (extracted != null) {
-                        playerManager.loadSingleTrack(extracted, entity.title)
-                    } else if (original.exists()) {
-                        playerManager.loadSingleTrack(original, entity.title)
-                    }
+                if (entity != null && (prevSong == null || prevSong.instrumentalPath != entity.instrumentalPath || playerManager.state.value.loadedTitle != entity.title)) {
+                    bindAudioForSong(entity)
                 }
             }
         }
@@ -263,6 +253,21 @@ class PlayerViewModel @Inject constructor(
         }
 
         refreshLyrics(songId)
+    }
+
+    private fun bindAudioForSong(entity: SongEntity) {
+        val inst = entity.instrumentalPath?.let(::File)?.takeIf { it.exists() }
+        val voc = entity.vocalsPath?.let(::File)?.takeIf { it.exists() }
+        val extracted = entity.extractedAudioPath?.let(::File)?.takeIf { it.exists() }
+        val original = File(entity.originalPath)
+
+        if (inst != null) {
+            playerManager.loadDualStems(inst, voc, entity.title)
+        } else if (extracted != null) {
+            playerManager.loadSingleTrack(extracted, entity.title)
+        } else if (original.exists()) {
+            playerManager.loadSingleTrack(original, entity.title)
+        }
     }
 
     fun refreshLyrics(songId: String) {

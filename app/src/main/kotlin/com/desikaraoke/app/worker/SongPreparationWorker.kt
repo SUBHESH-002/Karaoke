@@ -25,6 +25,7 @@ import com.desikaraoke.core.storage.SongStorage
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import java.io.File
 
 @HiltWorker
@@ -51,11 +52,19 @@ class SongPreparationWorker @AssistedInject constructor(
         return try {
             // Stage 1: Extract & normalize to canonical 44.1 kHz Stereo WAV (resumable)
             val extractedWav = songStorage.extractedWavFile(songId)
+            var lastReportedPct = -1
             if (!extractedWav.exists() || extractedWav.length() <= 44L) {
                 songDao.updateStatus(songId, ProcessingStatus.EXTRACTING_AUDIO.name, 0.08f)
                 setForeground(createForegroundInfo(song.title, "Extracting & normalizing audio...", 15))
                 extractor.decodeToCanonicalWav(File(song.originalPath), extractedWav) { p ->
-                    // Best-effort status updates
+                    val overall = 0.08f + p * 0.17f
+                    val pct = (overall * 100).toInt()
+                    if (pct - lastReportedPct >= 5) {
+                        lastReportedPct = pct
+                        runBlocking {
+                            songDao.updateStatus(songId, ProcessingStatus.EXTRACTING_AUDIO.name, overall)
+                        }
+                    }
                 }
             }
             val meta = extractor.extractMetadata(extractedWav, song.title)
@@ -76,7 +85,14 @@ class SongPreparationWorker @AssistedInject constructor(
                 songDao.updateStatus(songId, ProcessingStatus.SEPARATING.name, 0.30f)
                 setForeground(createForegroundInfo(song.title, "Separating vocals & instrumental...", 45))
                 vocalSeparator.separate(extractedWav, songStorage.songDir(songId)) { p ->
-                    // Progress range 0.30 -> 0.70
+                    val overall = 0.30f + p * 0.40f
+                    val pct = (overall * 100).toInt()
+                    if (pct - lastReportedPct >= 5) {
+                        lastReportedPct = pct
+                        runBlocking {
+                            songDao.updateStatus(songId, ProcessingStatus.SEPARATING.name, overall)
+                        }
+                    }
                 }
             }
             songDao.upsert(
