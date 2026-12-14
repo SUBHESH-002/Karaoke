@@ -1,0 +1,867 @@
+# **🎤 Building an AI-powered Android Karaoke App**
+
+This is a genuinely interesting AI engineering project. And yes, **you can build an Android APK that converts practically any local MP3 or video into a karaoke experience, without depending on StarMaker's song catalogue.**
+
+The important part is that you don't need to train your own AI models. You can combine existing open-source audio separation, speech recognition, forced alignment, and audio playback technologies.
+
+I've found some projects that are already surprisingly close to your requirements, including Android-specific implementations.
+
+My recommendation is to build a **local-first Android application**, where users select their own MP3/MP4 files and all AI processing happens on the phone.
+
+Let's examine the existing options first.
+
+## **1. Existing software and projects**
+
+Closest Android match
+
+### **1. KaraokeHD (Android)**
+
+[MIDI Voyager Karaoke Player APK for Android - Download](https://images.openai.com/static-rsc-4/04Ln7ZOpCHSaMe3SGyM5ST_Mab8AoQ3stR-TwM3ml9eDywniSpozvYLipm-1ZTkZVWAPhSjFNUcmrk9jjCdLI9l-l6X81L9WbEo74d6_jPeC0NSU8s_evo2oH2x3Bi05-SmIaD-oTXtinWnSPiHI6hbb_Hm8JFRLJ2ENoIxsE8c?purpose=inline)
+
+**KaraokeHD**
+
+Very close to your requirements
+
+- Offline vocal/instrumental separation.
+- AI-generated synchronized lyrics.
+- Word-level lyric highlighting.
+- MP3-LRC karaoke playback.
+- Microphone monitoring and recording.
+- Android APK available.
+
+GitHub: [Android-Karaoke repository](https://github.com/sempogi/Android-Karaoke?utm_source=chatgpt.com)
+
+**My assessment:** This is one of the first projects I'd investigate. It claims to implement almost your entire workflow on Android.
+
+However, it is explicitly an experimental laboratory project. Its APKs are distributed through Google Drive, and builds may be device-specific. Test it carefully rather than assuming it is production-ready. Also verify its licensing before reusing its source code.
+
+### **2. KaraokIAndroid**
+
+[Audify Music Player - zgodno napravljeni multimedijski reproduktor za Android telefone - App dana @          Bug.hr](https://images.openai.com/static-rsc-4/D9-cJ08xP-T9_Wl9V771N6RPwSdJ1te2qe8fEsRRg-F6d_sEX74ayuWuZlvP35WHz9MbPrX6rn7-JDY-mdOrIEo865b4dQuyR4o9LaaHo5BafFjtx7RyjqIng2S8u7Sh1kNJUk_vxxwrQHMESVXmm0cYpFnUtgHIKW-f8NZifhs?purpose=inline)
+
+**KaraokIAndroid**
+
+Android-focused implementation
+
+- Kotlin and Jetpack Compose.
+- On-device vocal separation using ONNX.
+- Whisper.cpp for transcription.
+- Word-by-word karaoke highlighting.
+- Local audio/video import.
+- Multiple separation quality modes.
+
+GitHub: [KaraokIAndroid repository](https://github.com/TheJorseman/KaraokIAndroid?utm_source=chatgpt.com)
+
+The repository describes a promising architecture:
+
+- Fast: MDX-Net Karaoke 2.
+- Balanced: HTDemucs.
+- High quality: Mel-Band RoFormer.
+- Transcription: Whisper multilingual models.
+
+Its documentation reports successful emulator builds, but also reports memory limitations for larger models on low-memory devices. Treat it as an experimental implementation, not a verified release APK.
+
+### **3. Murem**
+
+[Murem | F-Droid - Free and Open Source Android App Repository](https://images.openai.com/static-rsc-4/LXrqBq1G_SGiMs3LypAYx3F9AC-CSvla2MHgkRe8fHZz7xGkoh_wq_agjz8t6HHJCXBIFvYg-DD0nBCEeGlnlkTDzl24PoSZ1RgQbuGe7Vl_Xc7UVRUvMsM-qG2LIeBOAbH01hMofEG9dEWd95zjpXknfhmn4Djc3dX82lKiUuU?purpose=inline)
+
+**Murem**
+
+Free/open-source option
+
+- Local MP3 and video processing.
+- Vocal separation on the phone.
+- ONNX Runtime.
+- Multiple separation models.
+- Exports audio and video.
+- Can operate offline.
+
+[Murem on F-Droid](https://f-droid.org/en/packages/com.musicremover.app/?utm_source=chatgpt.com)
+
+It is useful for the separation part, but it isn't the complete lyrics-generation and karaoke application you're looking for.
+
+### **4. Singhouse**
+
+[Karaoke Timing Tutorial - Aegisub Manual](https://images.openai.com/static-rsc-4/mQMUplfmnAdHzqZmSwpywMBx2xlP1usFKSCiJ7Ko6sm8QYJlfmSDTJIreeMBX3ueDSM8JDn6xl52uXdZhsBM6aTQh7TAc8y7NsoVGpllLX-BodXfdi8xK71LVFxBoI5Go54WgzdQw-Piij84gjBdjiXONIU3j62n1bL4qGglQE8?purpose=inline)
+
+**Singhouse**
+
+Excellent processing pipeline
+
+- Demucs vocal separation.
+- Automatic lyric transcription.
+- Word-level synchronization.
+- Lyrics editing.
+- Instrumental playback.
+- Local processing.
+
+GitHub: [Singhouse repository](https://github.com/singhouse/singhouse?utm_source=chatgpt.com)
+
+License: AGPL-3.0.
+
+Important limitation: its published applications target Windows, macOS and Linux, not Android. However, its processing architecture is worth studying.
+
+### **Existing project comparison**
+
+| Project        | Vocal removal | AI lyrics            | Karaoke              | Android |
+| -------------- | ------------- | -------------------- | -------------------- | ------- |
+| KaraokeHD      | Yes           | Yes                  | Yes                  | Yes     |
+| KaraokIAndroid | Yes           | Yes                  | Yes                  | Yes     |
+| Murem          | Yes           | No complete workflow | No complete workflow | Yes     |
+| Singhouse      | Yes           | Yes                  | Yes                  | No      |
+
+**Verdict:** You don't need to reinvent everything. KaraokeHD and KaraokIAndroid are the two Android projects I'd investigate first. I would still build your own application if you want a polished, dependable experience with proper Hindi and Bhojpuri support.
+
+## **2. The application I recommend building**
+
+Let's call the project **DesiKaraoke AI** for now.
+
+**DesiKaraoke AI**
+
+Proposed architecture
+
+# **Your music. Your language. Your stage.**
+
+An offline-first AI karaoke studio for Android.
+
+[Gaudio Sing: AI Karaoke | Gaudio Lab](https://images.openai.com/static-rsc-4/oQ-dWlSL3CQVy598qpOEUIArGJf4y_2AdxSywWTCfSlFtVlpd6lp0M6-mCLkEdeAqgW8Xhv_Qb8oQwYg0DgFGKL6yCpohAmck9YE6ukwoAPRNQPZaQ2DBLvvL-GbOu5Qw4Y2RDEam0DTkSUqbJb4ExMjjYYagVAU0kc3YRKU6q4?purpose=inline)
+
+[gaudiolab.com](https://www.gaudiolab.com/products/gsing?utm_source=chatgpt.com)
+
+**Import any song**
+
+MP3, WAV, M4A, MP4
+
+**Remove vocals**
+
+Generate instrumental
+
+**Generate lyrics**
+
+Hindi, English, Bhojpuri experiments
+
+**Sing and record**
+
+Live microphone + karaoke
+
+### **User workflow**
+
+The application should have this workflow:
+
+**Import MP3 / MP4**
+
+Select a local file using Android file picker
+
+**Audio preprocessing**
+
+Extract audio from video, decode and normalize
+
+**Vocal stem**
+
+Acapella
+
+**Instrumental stem**
+
+Backing track
+
+**AI lyrics generation**
+
+Transcription → language correction → timestamps
+
+**Lyrics editor**
+
+Correct words and synchronize timing
+
+**Karaoke player**
+
+Instrumental + microphone + highlighted lyrics
+
+The most important architectural decision: **separate song preparation from karaoke playback.**
+
+Song preparation requires heavy AI computation. Karaoke playback should be lightweight and responsive.
+
+## **3. Complete AI technology stack**
+
+Here are the components I'd use.
+
+### **A. Audio extraction from MP4 and other video formats**
+
+[FFmpeg | エンジニアブログ | T-CREATOR](https://images.openai.com/static-rsc-4/4coaWO57tTsK-OQ4GBFFMNYn__3JKs57AL0IutZUCYP__FWiPJOOUQU2LDtaCFaVmqs5gkNODOO4XCqmdkey1SkzKs4fGjlenuodIHIaEQdQ3dRDWJCQpzxfrdVUd8YqoxkFjbb0CSaoB-fhnTAz74WJVFR-GphdTr6xBh1FOJ8?purpose=inline)
+
+**FFmpeg**
+
+Audio extraction, decoding, encoding and conversion.
+
+[Official website](https://ffmpeg.org/?utm_source=chatgpt.com)
+
+Use FFmpeg to:
+
+- Extract audio from MP4/MKV.
+- Convert MP3 to WAV.
+- Resample audio.
+- Convert stereo/mono.
+- Normalize audio before AI inference.
+
+Example:
+
+```
+ffmpeg -i input.mp4 \
+  -vn -ac 2 -ar 44100 \
+  -c:a pcm_s16le extracted.wav
+```
+
+For Android, integrate FFmpeg through an Android-compatible native build, or use Android's `MediaExtractor` and `MediaCodec` APIs for basic extraction and decoding.
+
+Avoid assuming the old FFmpegKit project is still maintained.
+
+### **B. Vocal and instrumental separation**
+
+Core AI component
+
+This is called **Music Source Separation**.
+
+My recommended models:
+
+[Hybrid Demucs architecture. The input waveform is processed both... | Download Scientific Diagram](https://images.openai.com/static-rsc-4/twEUL5oiqtUxmzbTpQWsgftfDxgmvczP96Me4shM2BYTRgvyUKXremX_BmVgUcoqIo3ikM8U1SuCT1thgvDMtwlHsWQ71OnY5TUyMMHi3JvOHJH33HecuB_qU85SefcWBW6jI7aQNO_bWbsJNZCqitm2nLH1KNpc_hvpW2tdLEI?purpose=inline)
+
+**1. Demucs**
+
+- Separates vocals, drums, bass and other instruments.
+- Good starting point.
+- Has ONNX conversion/inference options.
+
+[Demucs GitHub](https://github.com/facebookresearch/demucs?utm_source=chatgpt.com)
+
+[GitHub - ZFTurbo/MVSEP-MDX23-music-separation-model: Model for MDX23 music separation contest](https://images.openai.com/static-rsc-4/lTLqbvoWLybGuN1DnlD8N7TANe-kn16ZOPGhVPMdXfCeg3pISV3Wm5OuYRa5UQ1HMthHUnled7lGv0myhw2HXdaiIYdme7vq04101TtInvhVVrGN4fZOD8RcMlAaVeQRzcm-JZtihpjAZqD3raayuUx3KAW9uDIHN1U0Xr92HvA?purpose=inline)
+
+**2. MDX-Net**
+
+- Useful for vocal/instrumental separation.
+- Potentially more practical for mobile inference with suitable compact models.
+- Good candidate for a fast processing mode.
+
+[MDX-Net research implementation](https://github.com/kuielab/mdx-net-submission?utm_source=chatgpt.com)
+
+[MelBandRoFormer Audio Separation - ComfyUI Workflow](https://images.openai.com/static-rsc-4/dcM62nKmz-NeYh7Xq47J7oreehhruWmnmzGYZOoq5SHe4a9VejwBzoSM0GdrDst4kg5hhQ0mr1W1GhBJaHzZc8vh7pP5S7RM98KoLc32nsD-esJJE8KDxiOWdeB-vWQO52gotpbnozfEp8sFRczpSbT-8bmJ-FcNwMlTwUJuegM?purpose=inline)
+
+**3. Mel-Band RoFormer**
+
+- High-quality separation candidate.
+- Can produce cleaner vocal and instrumental stems.
+- More demanding in terms of memory and computation.
+
+[Music Source Separation Training](https://github.com/ZFTurbo/Music-Source-Separation-Training?utm_source=chatgpt.com)
+
+Another project worth examining is [Demucs-ONNX](https://github.com/StemSplit/demucs-onnx?utm_source=chatgpt.com). It specifically targets ONNX inference across platforms including Android. This is particularly relevant to your APK architecture.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub+1
+
+
+
+**My recommendation:** Start with MDX-Net for the mobile MVP. Add Demucs or RoFormer as an optional high-quality mode.
+
+Don't put every model inside the initial APK. Download models on demand and store them locally.
+
+### **C. Generate lyrics from MP3**
+
+This is the most interesting part.
+
+You need Automatic Speech Recognition (ASR), but normal speech recognition is not sufficient because singing is very different from speaking.
+
+I recommend this pipeline:
+
+**Isolated vocal audio**
+
+**Audio cleanup**
+
+Noise reduction, vocal enhancement, chunking
+
+**ASR transcription**
+
+Whisper multilingual / Qwen ASR
+
+**Language and script correction**
+
+Hindi, Bhojpuri, Hinglish, Devanagari
+
+**Forced alignment**
+
+Assign timestamps to each word
+
+**LRC / Enhanced LRC output**
+
+Recommended models:
+
+| Model/tool                | Purpose                             |
+| ------------------------- | ----------------------------------- |
+| Whisper multilingual      | Lyrics transcription                |
+| whisper.cpp               | Run Whisper on Android              |
+| Qwen3-ASR                 | Alternative transcription candidate |
+| Forced alignment model    | Word-level timestamps               |
+| Language correction layer | Correct transcription errors        |
+
+Useful repositories:
+
+- [Whisper.cpp](https://github.com/ggml-org/whisper.cpp?utm_source=chatgpt.com)
+- [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR?utm_source=chatgpt.com)
+- [WhisperX](https://github.com/m-bain/whisperX?utm_source=chatgpt.com)
+
+Whisper supports multilingual transcription, including Hindi. However, Bhojpuri is a much harder case. Do not assume that selecting Hindi will produce accurate Bhojpuri lyrics. It may normalize regional words into Hindi or produce incorrect words.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub+1
+
+
+
+#### **Important: transcription versus forced alignment**
+
+These are two different AI tasks.
+
+**Transcription:**
+
+Input: Vocal audio.
+
+Output:
+
+```
+दिल मेरा चुराया क्यों
+जब ये दिल तोड़ना ही था
+```
+
+**Forced alignment:**
+
+Input: Audio + corrected lyrics.
+
+Output:
+
+```
+[
+  {"word":"दिल","start":0.20,"end":0.48},
+  {"word":"मेरा","start":0.49,"end":0.81},
+  {"word":"चुराया","start":0.82,"end":1.42},
+  {"word":"क्यों","start":1.43,"end":1.80}
+]
+```
+
+The second step is what allows the karaoke player to highlight words at the correct time.
+
+**One critical recommendation:** Never trust generated lyrics blindly. Singing contains elongated vowels, overlapping vocals, musical effects and unusual pronunciation. Build a manual lyrics correction editor from day one.
+
+For Bhojpuri, also provide a language/script selector and an option to preserve the original dialect instead of automatically converting it into standard Hindi.
+
+## **4. Android application architecture**
+
+Now let's discuss how to convert these AI components into a real APK.
+
+I recommend **Kotlin + Jetpack Compose** for the Android application.
+
+Why?
+
+- Native Android integration.
+- Better control over audio recording and playback.
+- ONNX Runtime integration.
+- JNI support for native C/C++ AI libraries.
+- Good control over memory and background processing.
+
+### **Recommended technology stack**
+
+| Layer                  | Technology                       |
+| ---------------------- | -------------------------------- |
+| Android UI             | Kotlin + Jetpack Compose         |
+| Audio playback         | AndroidX Media3                  |
+| Audio recording        | AudioRecord / Oboe               |
+| Video/audio extraction | FFmpeg / MediaExtractor          |
+| AI model inference     | ONNX Runtime Mobile              |
+| Native AI integration  | C++ / JNI                        |
+| Lyrics transcription   | Whisper.cpp                      |
+| Source separation      | MDX-Net ONNX                     |
+| Lyrics alignment       | CTC aligner / custom alignment   |
+| Local database         | Room + SQLite                    |
+| Background processing  | WorkManager                      |
+| Audio visualization    | Custom Canvas waveform           |
+| File storage           | Android Storage Access Framework |
+
+Official references:
+
+- [Jetpack Compose](https://developer.android.com/develop/ui/compose?utm_source=chatgpt.com)
+- [ONNX Runtime Mobile](https://onnxruntime.ai/docs/get-started/with-mobile.html?utm_source=chatgpt.com)
+- [Android Media3](https://developer.android.com/media/media3?utm_source=chatgpt.com)
+- [AudioRecord](https://developer.android.com/reference/android/media/AudioRecord?utm_source=chatgpt.com)
+- [MediaExtractor](https://developer.android.com/reference/android/media/MediaExtractor?utm_source=chatgpt.com)
+
+### **Suggested application modules**
+
+I would divide the project into six modules.
+
+**Android application**
+
+**ui**
+
+Home, import, editor, player, settings
+
+**audio_engine**
+
+Decode, extract, normalize, playback
+
+**separation_engine**
+
+ONNX models and vocal separation
+
+**lyrics_engine**
+
+ASR, language detection, correction, alignment
+
+**karaoke_engine**
+
+Lyrics synchronization, microphone, mixing
+
+**storage_engine**
+
+Songs, stems, lyrics, recordings and models
+
+### **Suggested folder structure**
+
+```
+DesiKaraoke/
+│
+├── app/
+│   ├── ui/
+│   │   ├── home/
+│   │   ├── import/
+│   │   ├── processing/
+│   │   ├── lyrics_editor/
+│   │   ├── karaoke_player/
+│   │   └── settings/
+│   │
+│   ├── audio_engine/
+│   ├── separation_engine/
+│   ├── lyrics_engine/
+│   ├── karaoke_engine/
+│   └── storage_engine/
+│
+├── native/
+│   ├── ffmpeg/
+│   ├── whisper/
+│   └── audio_processing/
+│
+├── models/
+│   ├── separation/
+│   ├── transcription/
+│   └── alignment/
+│
+└── data/
+    ├── songs/
+    ├── stems/
+    ├── lyrics/
+    └── recordings/
+```
+
+## **5. Karaoke player implementation**
+
+This is where your application becomes more than a vocal remover.
+
+You need three things working simultaneously:
+
+1. Instrumental playback.
+2. Microphone input.
+3. Synchronized lyric highlighting.
+
+### **UI design**
+
+[WeSing APK Download for Android Free](https://images.openai.com/static-rsc-4/9tZcZcuwcuYCSEV2nHDMkzF1jSP_G9tDhfpZWTtIE2IfYrVrMHNM93LYq_bKNzCcLbvm9D66jMwYKzjn1HtQke4fHzjzl5TjjkDpwuVP_KSs4jaWYstswbpnBu8XZiyNMLzXW4s98ob_H9fNgI3bC38Dh9_ZIovxNCe2f3B6sX4?purpose=inline)
+
+The player should contain:
+
+- Song title and artwork.
+- Instrumental playback progress.
+- Current lyrics with highlighted words.
+- Next lyric line.
+- Microphone volume.
+- Original vocal toggle.
+- Instrumental volume.
+- Key adjustment.
+- Pitch adjustment.
+- Recording button.
+
+### **How synchronization works**
+
+Suppose the song starts playing at 0 seconds.
+
+Your lyric database contains:
+
+```
+[
+  {
+    "text": "दिल",
+    "start": 0.20,
+    "end": 0.48
+  },
+  {
+    "text": "मेरा",
+    "start": 0.49,
+    "end": 0.81
+  }
+]
+```
+
+Media3 provides the current playback position.
+
+Your application checks which word corresponds to that position and highlights it.
+
+Conceptually:
+
+```
+val currentPosition = player.currentPosition / 1000.0
+
+val activeWord = lyrics.firstOrNull {
+    currentPosition >= it.start &&
+    currentPosition < it.end
+}
+```
+
+In production, use a pre-indexed timeline rather than scanning the entire lyrics list every frame.
+
+### **Microphone and music mixing**
+
+You need two independent audio streams:
+
+**Instrumental**
+
+Music stream
+
+**Microphone**
+
+Live input
+
+**Audio mixer**
+
+Independent gain, mute and monitoring controls
+
+**Final audio output**
+
+Headphones / speakers / recording
+
+Use Oboe or Android's low-latency audio APIs for microphone monitoring.
+
+One important issue: Bluetooth microphones and Bluetooth headphones can introduce significant latency. For your first version, prioritize wired headphones and test audio synchronization on actual devices.
+
+Also implement echo control and audio feedback protection. Otherwise, the microphone may capture the instrumental playing through the speaker.
+
+## **6. Your Android phone's hardware limitations**
+
+You don't need a cloud GPU for this project, but you do need to be realistic about mobile inference.
+
+The target device information available in this session indicates a Motorola Edge 50 Fusion with Android 16.
+
+This is a useful test device, but you should benchmark its actual available RAM, thermal behavior and ONNX acceleration before selecting model sizes.
+
+Here is the architecture I'd use:
+
+| Task                 | Execution |
+| -------------------- | --------- |
+| MP3/MP4 extraction   | On-device |
+| Audio preprocessing  | On-device |
+| Vocal separation     | On-device |
+| Lyrics transcription | On-device |
+| Forced alignment     | On-device |
+| Lyrics editing       | On-device |
+| Karaoke playback     | On-device |
+| Recording            | On-device |
+
+### **Model download strategy**
+
+Do not bundle all AI models in the APK.
+
+Instead:
+
+**First installation**
+
+Small application
+
+- Install the APK.
+- Download the selected AI models.
+- Store models in app-specific storage.
+- Let users delete unused models.
+
+**Separation quality settings**
+
+| Mode         | Model           | Priority        |
+| ------------ | --------------- | --------------- |
+| Fast         | Compact MDX-Net | Speed           |
+| Balanced     | Demucs/MDX      | Quality + speed |
+| High quality | RoFormer        | Quality         |
+
+**Transcription settings**
+
+| Mode         | Model                                          |
+| ------------ | ---------------------------------------------- |
+| Lightweight  | Whisper tiny/base                              |
+| Balanced     | Whisper small                                  |
+| High quality | Larger multilingual model, if hardware permits |
+
+The exact memory requirements depend on the model format, quantization, chunk size and execution provider. A model that runs on your laptop won't necessarily run comfortably on a phone.
+
+Use chunked inference with overlapping audio windows to avoid memory spikes. Also preserve audio boundaries and use overlap-add reconstruction when separating chunks.
+
+**My suggestion:** Allow users to process a song in the background, display progress, and resume interrupted jobs.
+
+## **7. Complete development roadmap**
+
+I would not attempt all four requirements simultaneously. Build this in stages, validating every AI component independently.
+
+Here is the development roadmap I'd follow.
+
+## **Development milestones**
+
+1. **Phase 1: Android foundation**
+
+   MVP foundation
+   - Create Kotlin + Compose project.
+   - Build file picker.
+   - Import MP3, WAV, MP4.
+   - Implement audio extraction.
+   - Implement basic audio player.
+
+   Estimated time: 3–4 days
+2. **Phase 2: AI vocal separation**
+   - Integrate ONNX Runtime.
+   - Convert and validate MDX-Net model.
+   - Generate vocal and instrumental stems.
+   - Export instrumental as WAV/MP3.
+   - Add progress and cancellation.
+
+   Estimated time: 5–8 days
+3. **Phase 3: Automatic lyrics generation**
+   - Integrate whisper.cpp.
+   - Transcribe isolated vocals.
+   - Add Hindi transcription.
+   - Experiment with Bhojpuri transcription.
+   - Build lyrics editor.
+   - Export TXT and LRC.
+
+   Estimated time: 5–8 days
+4. **Phase 4: Lyrics synchronization**
+   - Integrate a forced aligner.
+   - Generate word-level timestamps.
+   - Implement manual timestamp adjustment.
+   - Support Enhanced LRC.
+   - Test with songs containing long pauses and repeated verses.
+
+   Estimated time: 5–7 days
+5. **Phase 5: Karaoke engine**
+   - Implement synchronized lyrics.
+   - Add microphone recording.
+   - Add instrumental/vocal volume controls.
+   - Add live audio mixing.
+   - Add performance recording.
+
+   Estimated time: 5–7 days
+6. **Phase 6: Optimization and APK release**
+   - Optimize ONNX inference.
+   - Test on different Android devices.
+   - Handle background processing.
+   - Optimize battery and thermal usage.
+   - Generate signed APK.
+
+   Estimated time: 4–7 days
+
+**Total estimated development time**
+
+# **4–6 weeks**
+
+For a focused developer using existing models and libraries. Advanced Bhojpuri transcription, device optimization and production-quality audio mixing may take considerably longer.
+
+## **8. Special attention: Hindi and Bhojpuri lyrics**
+
+I think this is where your application could become particularly useful.
+
+Most generic karaoke applications depend on an existing song catalogue or pre-written lyrics. Your application should instead process the actual recording.
+
+However, Bhojpuri transcription deserves its own testing strategy.
+
+I'd build the following language options:
+
+- Hindi (Devanagari)
+- Bhojpuri (Devanagari)
+- Bhojpuri (Roman)
+- Hinglish
+- Automatic language detection
+
+### **A useful improvement: custom language correction**
+
+Suppose the transcription model generates:
+
+```
+तू हमार दिल के रानी बाड़ू
+```
+
+But it actually hears:
+
+```
+तू हमार दिल के रानी हउ
+```
+
+The model may not understand regional vocabulary correctly.
+
+You can introduce a user-editable Bhojpuri vocabulary dictionary:
+
+```
+{
+  "language": "bho",
+  "vocabulary": [
+    "हमार",
+    "तोहार",
+    "बाड़ू",
+    "हउ",
+    "काहे",
+    "रउआ"
+  ]
+}
+```
+
+Use this dictionary as a correction aid, not as an automatic replacement rule. Context matters.
+
+For serious Bhojpuri accuracy, collect legally usable audio and human-corrected transcripts, measure word error rate, and eventually fine-tune or adapt an ASR model.
+
+**One more feature I'd add:** Allow users to paste corrected lyrics and automatically synchronize them with the audio. This gives you a fallback when automatic transcription fails.
+
+## **9. Testing checklist**
+
+Before calling the project complete, test these scenarios.
+
+**Release readiness**
+
+0/14 passed
+
+Import a local MP3 successfully
+
+Extract audio from MP4
+
+Separate vocals from instrumental
+
+Export the instrumental track
+
+Generate Hindi lyrics from isolated vocals
+
+Test Bhojpuri transcription
+
+Edit incorrect lyrics manually
+
+Generate word-level timestamps
+
+Highlight lyrics in synchronization with playback
+
+Record microphone while instrumental plays
+
+Export the final singing recording
+
+Process a song without internet access
+
+Resume or recover an interrupted processing job
+
+Test long songs without out-of-memory crashes
+
+## **10. Zero-cost and open-source considerations**
+
+You can develop this without paid APIs or subscriptions.
+
+| Component      | Cost approach                   |
+| -------------- | ------------------------------- |
+| Android Studio | Free                            |
+| Kotlin         | Free                            |
+| FFmpeg         | Open source                     |
+| ONNX Runtime   | Open source                     |
+| MDX-Net models | Check individual model licenses |
+| Demucs         | MIT-licensed code               |
+| Whisper.cpp    | MIT-licensed code               |
+| SQLite / Room  | Free                            |
+| Media3         | Open source                     |
+| Local storage  | Free                            |
+
+One important distinction: open-source code does not automatically mean every downloadable model has a permissive commercial-use license. Check the license of each model checkpoint and dependency before distributing your APK.
+
+Also, processing a copyrighted song does not give you rights to redistribute the separated instrumental, lyrics or recordings. Design the app around user-provided media and respect applicable copyright laws.
+
+# **11. My final recommendation**
+
+I would approach this as an Android-first AI application, not a mobile website.
+
+There are two sensible strategies:
+
+Recommended
+
+**Strategy A: Build your own APK**
+
+Kotlin + Compose + ONNX + Whisper.cpp + Media3.
+
+Advantages:
+
+- Full control over the user experience.
+- Offline processing.
+- Custom Bhojpuri support.
+- No subscription or per-song API costs.
+- You own the architecture.
+
+Disadvantage: More development and optimization work.
+
+**Strategy B: Adapt an existing Android project**
+
+Start with KaraokeHD or KaraokIAndroid and improve its transcription, language support, interface and performance.
+
+Advantages:
+
+- Potentially saves considerable development time.
+- Existing Android-specific AI integration.
+
+Disadvantages:
+
+- Experimental code.
+- Existing technical debt.
+- Model and license compatibility must be investigated.
+
+**My vote: Strategy B for initial research, Strategy A for the final product.**
+
+You can use KaraokeHD and KaraokIAndroid as architectural references, but I would keep your own modular implementation.
+
+## **12. Let's define the actual project before coding**
+
+There are three decisions that will materially affect the architecture.
+
+**1. Where should AI processing happen?**
+
+100% offline, everything runs on the Android phone
+
+Hybrid: phone for playback, optional PC/cloud for heavy AI processing
+
+Both, with offline as the default
+
+**2. What should be the priority?**
+
+Balanced: reasonable quality and processing speed
+
+Highest possible audio separation and transcription quality
+
+Fast processing, even if quality is slightly lower
+
+**3. What kind of karaoke experience do you want?**
+
+Both: live singing and recording performances
+
+Live singing with instrumental and microphone
+
+Record my singing and save the final audio
+
+**4. Which language should we prioritize?**
+
+Hindi + Bhojpuri from the beginning
+
+Hindi first, Bhojpuri later
+
+Bhojpuri first, Hindi later
+
+Finalize project architecture&#x20;
+
+Once these are decided, we can start building the actual Android Studio project, module by module, beginning with a working APK rather than spending weeks on theoretical architecture. 🎵

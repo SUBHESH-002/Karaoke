@@ -1,0 +1,222 @@
+package com.desikaraoke.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.desikaraoke.app.ui.SettingsUiState
+import com.desikaraoke.app.ui.theme.StageColors
+import com.desikaraoke.core.ai.CatalogModelSpec
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: SettingsUiState,
+    onDownloadModel: (CatalogModelSpec) -> Unit,
+    onDeleteModel: (CatalogModelSpec) -> Unit,
+    onAddVocabWord: (String) -> Unit,
+    onRemoveVocabWord: (String) -> Unit
+) {
+    var newWord by remember { mutableStateOf("") }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StageColors.Background),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                text = "Models & Bhojpuri Lexicon",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        state.hardwareProfile?.let { profile ->
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = StageColors.SurfaceVariant),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "Device RAM Profile: ${profile.totalRamMb} MB",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = StageColors.SaffronGold
+                        )
+                        Text(
+                            "Recommended Separation: ${profile.recommendedSeparationId}\nRecommended Whisper: ${profile.recommendedTranscriptionId}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StageColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text("On-Demand AI Models (Stored Locally)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+
+        items(state.specs, key = { it.id }) { spec ->
+            val downloaded = spec.id in state.downloadedIds
+            val progress = state.downloadProgress[spec.id]
+            val sizeMb = spec.sizeBytes / (1024L * 1024L)
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = StageColors.Surface),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(spec.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${spec.category.uppercase()} · ~${sizeMb} MB · Min RAM ${spec.minRamMb / 1024} GB",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StageColors.TextSecondary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (downloaded) StageColors.MintTeal.copy(alpha = 0.2f) else StageColors.SurfaceVariant
+                        ) {
+                            Text(
+                                text = if (downloaded) "Installed" else "Not Downloaded",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (downloaded) StageColors.MintTeal else StageColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(spec.description, style = MaterialTheme.typography.bodySmall, color = StageColors.TextSecondary)
+                    Text("License: ${spec.license}", style = MaterialTheme.typography.labelSmall, color = StageColors.TextSecondary)
+
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = StageColors.SaffronGold
+                        )
+                    } else if (downloaded) {
+                        OutlinedButton(onClick = { onDeleteModel(spec) }) {
+                            Icon(Icons.Default.Delete, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Remove Model")
+                        }
+                    } else {
+                        Button(onClick = { onDownloadModel(spec) }) {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download (~${sizeMb} MB)")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                "Bhojpuri & Regional Vocabulary Aid",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Used as Whisper prompt seeds and non-destructive correction suggestions in the Lyrics Editor.",
+                style = MaterialTheme.typography.bodySmall,
+                color = StageColors.TextSecondary
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = newWord,
+                    onValueChange = { newWord = it },
+                    placeholder = { Text("Add Bhojpuri word (e.g. सजनवा)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = {
+                    onAddVocabWord(newWord)
+                    newWord = ""
+                }) {
+                    Icon(Icons.Default.Add, contentDescription = "Add")
+                }
+            }
+        }
+
+        item {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                state.vocabulary.vocabulary.forEach { word ->
+                    AssistChip(
+                        onClick = { onRemoveVocabWord(word) },
+                        label = { Text(word) },
+                        trailingIcon = {
+                            Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.padding(start = 2.dp))
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

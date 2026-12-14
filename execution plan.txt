@@ -1,0 +1,958 @@
+# **DesiKaraoke AI: Technical blueprint**
+
+
+
+Architecture selected
+
+Offline-first
+
+Hindi + Bhojpuri
+
+
+
+Your requirements are now fixed:
+
+| Decision   | Selected                  |
+| ---------- | ------------------------- |
+| Processing | 100% offline              |
+| Separation | Highest practical quality |
+| Languages  | Hindi + Bhojpuri          |
+| Karaoke    | Live singing + recording  |
+| Platform   | Native Android APK        |
+| Backend    | On-device AI inference    |
+| Cost       | ₹0 software/API cost      |
+
+I want to make one architectural adjustment before we start: **quality-first does not mean loading the biggest possible AI model into every Android phone.** It means choosing the best model that fits the device, using efficient inference, and providing a reliable fallback.
+
+Also, we should treat Bhojpuri as a separate language-quality problem, not simply a Hindi transcription setting.
+
+## **1. Final architecture**
+
+**DesiKaraoke Android APK**
+
+Kotlin · Jetpack Compose · Android
+
+**Import module**
+
+MP3, WAV, M4A, MP4, MKV
+
+**Media engine**
+
+Decode, extract, resample
+
+**AI processing engine**
+
+**Separation**
+
+ONNX / MDX-Net / Demucs
+
+**Transcription**
+
+Whisper / ASR alternatives
+
+**Language**
+
+Hindi / Bhojpuri correction
+
+**Alignment**
+
+Word timestamps
+
+**Lyrics workspace**
+
+Editor, timing, correction
+
+**Audio workspace**
+
+Stems, mixing, recording
+
+**Karaoke player**
+
+Instrumental + microphone + synchronized lyrics
+
+Room database · Local model manager · Private storage
+
+### **Core architectural principle**
+
+Use two separate execution pipelines:
+
+- **Preparation pipeline:** computationally expensive, asynchronous, resumable.
+- **Playback pipeline:** real-time, lightweight, independent of AI inference.
+
+This means a user can prepare a song today, close the app, and sing it tomorrow without running the models again.
+
+## **2. Model selection: what we will actually use**
+
+I recommend the following initial model matrix.
+
+**Vocal separation**
+
+Primary
+
+# **UVR MDX-Net Karaoke 2**
+
+ONNX model · approximately 53 MB
+
+[MDX UVR - a Hugging Face Space by Blane187](https://images.openai.com/static-rsc-4/tafvZLavHL0bhU0adZiDMzWQSvFVwj_12qgjPcdZEIMM4EN2UTHsRI_ZlwZoUIAEF6F5JnXdQcvJc0YbRzijtQm3MOcTtw5IvliGivveXjBA7-NVDVzCMVq9OAoYmG5HQ8h6YtIRiUWEgeQKQtz3yGYUMuM_vFnXB8ApDMSoDcg?purpose=inline)
+
+[huggingface.co](https://huggingface.co/spaces/Blane187/mdx-uvr?utm_source=chatgpt.com)
+
+Why:
+
+- Existing ONNX implementation.
+- Relatively compact.
+- Designed for vocal/instrumental separation.
+- Practical starting point for Android inference.
+
+Model: [MDX-Net ONNX checkpoints](https://huggingface.co/masszhou/mdxnet?utm_source=chatgpt.com). The repository lists an MIT license.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://huggingface.co\&sz=32)
+
+Hugging Face+1
+
+
+
+**High-quality separation**
+
+Secondary
+
+**HTDemucs / Mel-Band RoFormer**
+
+Use these as optional higher-quality engines after device benchmarking.
+
+- HTDemucs: four-stem separation.
+- Mel-Band RoFormer: vocal separation candidate.
+- Larger memory requirements and slower inference.
+
+Do not promise RoFormer will run on every phone. First validate the actual ONNX graph, operator compatibility and peak RAM.
+
+**Lyrics transcription**
+
+Primary MVP
+
+# **Whisper multilingual**
+
+whisper.cpp · tiny/base/small model family
+
+Why:
+
+- Hindi support.
+- Multilingual transcription.
+- C/C++ implementation suitable for Android JNI.
+- Quantized model options.
+
+Repository: [whisper.cpp](https://github.com/ggml-org/whisper.cpp?utm_source=chatgpt.com).
+
+**Alternative ASR**
+
+Research candidate
+
+**Qwen3-ASR-0.6B**
+
+This is especially interesting because its model card explicitly includes singing and songs with background music among its supported audio types.
+
+It supports Hindi, but does not list Bhojpuri. It is a research candidate, not our default Android model: the 0.6B parameter count alone does not establish that it can run efficiently on a phone.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub+1
+
+
+
+Repository: [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR?utm_source=chatgpt.com).
+
+**Word-level synchronization**
+
+Use a forced-alignment component, but don't commit to Qwen3-ForcedAligner for Hindi. Its published language list does not include Hindi.
+
+For the MVP:
+
+- Transcribe the vocals.
+- Correct the transcript.
+- Use a Hindi-capable CTC alignment model, subject to validation.
+- Build a manual timing editor as a fallback.
+
+### **Important model-selection experiment**
+
+Before integrating all models into Android, create a benchmark on your laptop.
+
+Use 10 songs:
+
+- 3 Hindi film songs.
+- 3 Bhojpuri songs.
+- 2 Bhojpuri folk songs.
+- 2 Hindi songs with heavy music and background vocals.
+
+For each model, record:
+
+| Metric             | What we measure                        |
+| ------------------ | -------------------------------------- |
+| Separation quality | Vocal leakage and instrumental leakage |
+| ASR accuracy       | Word Error Rate (WER)                  |
+| Language fidelity  | Preservation of Bhojpuri words         |
+| Alignment quality  | Timestamp error                        |
+| Inference speed    | Processing time per minute of audio    |
+| Memory             | Peak RAM usage                         |
+
+For Hindi and Bhojpuri, have a human-verified transcript as ground truth. Otherwise, model comparisons can be misleading.
+
+## **3. Repository structure**
+
+I recommend a modular Gradle project, but we should avoid creating 15 independent Gradle modules on day one. Start with a small number of modules and keep internal packages separated.
+
+Repository name: `DesiKaraoke`
+
+```
+DesiKaraoke/
+│
+├── app/
+│   └── src/main/
+│       ├── java/com/desikaraoke/app/
+│       │   ├── MainActivity.kt
+│       │   ├── KaraokeApplication.kt
+│       │   ├── navigation/
+│       │   └── di/
+│       └── AndroidManifest.xml
+│
+├── core/
+│   ├── common/
+│   │   ├── Result.kt
+│   │   └── AppDispatchers.kt
+│   │
+│   ├── media/
+│   │   ├── AudioDecoder.kt
+│   │   ├── VideoAudioExtractor.kt
+│   │   ├── AudioNormalizer.kt
+│   │   └── AudioMetadata.kt
+│   │
+│   ├── ai/
+│   │   ├── ModelManager.kt
+│   │   ├── InferenceEngine.kt
+│   │   └── ModelRegistry.kt
+│   │
+│   ├── database/
+│   │   ├── AppDatabase.kt
+│   │   ├── SongEntity.kt
+│   │   └── SongDao.kt
+│   │
+│   └── storage/
+│       ├── SongStorage.kt
+│       └── ModelStorage.kt
+│
+├── feature/
+│   ├── home/
+│   ├── import/
+│   ├── library/
+│   ├── processing/
+│   ├── separation/
+│   ├── transcription/
+│   ├── lyrics-editor/
+│   ├── karaoke-player/
+│   └── recording/
+│
+├── native/
+│   ├── whisper-jni/
+│   ├── audio-engine/
+│   └── CMakeLists.txt
+│
+├── models/
+│   └── catalog.json
+│
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── MODEL_SELECTION.md
+│   ├── AUDIO_PIPELINE.md
+│   └── BENCHMARKS.md
+│
+├── scripts/
+│   ├── model_conversion/
+│   ├── model_validation/
+│   └── audio_tests/
+│
+├── gradle/
+│   └── libs.versions.toml
+│
+├── build.gradle.kts
+├── settings.gradle.kts
+├── gradle.properties
+└── README.md
+```
+
+### **Module responsibilities**
+
+| Module                   | Responsibility                    |
+| ------------------------ | --------------------------------- |
+| `app`                    | Main Android application          |
+| `core:media`             | Audio/video processing            |
+| `core:ai`                | AI inference and model loading    |
+| `core:database`          | Song metadata and history         |
+| `core:storage`           | Files and model management        |
+| `feature:separation`     | Vocal removal                     |
+| `feature:transcription`  | Lyrics generation                 |
+| `feature:karaoke-player` | Synchronized playback             |
+| `native`                 | C++ audio and Whisper integration |
+
+The separation engine and transcription engine should expose interfaces. This allows you to change models without rewriting the UI.
+
+For example:
+
+```
+interface VocalSeparator {
+    suspend fun separate(
+        input: File,
+        outputDirectory: File,
+        onProgress: (Float) -> Unit
+    ): SeparationResult
+}
+```
+
+```
+data class SeparationResult(
+    val vocals: File,
+    val instrumental: File
+)
+```
+
+Later, you can implement:
+
+```
+MdxNetSeparator
+HTDemucsSeparator
+RoFormerSeparator
+```
+
+All three implement the same interface.
+
+This is important because model experimentation should not affect your application architecture.
+
+## **4. Android dependencies**
+
+Here is the initial dependency strategy.
+
+The following versions are based on current official Android documentation as of December 14, 2026. Use Android Studio's stable project wizard for the Android Gradle Plugin and Kotlin plugin versions rather than mixing arbitrary versions.
+
+### **Main dependencies**
+
+| Library            | Version           | Purpose                      |
+| ------------------ | ----------------- | ---------------------------- |
+| Compose BOM        | 2026.12.00        | UI dependency alignment      |
+| Activity Compose   | 1.13.0            | Android activity integration |
+| Media3             | 1.11.1            | Audio playback               |
+| ONNX Runtime       | 1.28.x candidate  | AI inference                 |
+| Room               | Stable release    | Local database               |
+| WorkManager        | Stable release    | Background processing        |
+| Navigation Compose | Stable release    | Screen navigation            |
+| Coroutines         | Stable release    | Async execution              |
+| Hilt               | Stable release    | Dependency injection         |
+| Oboe               | Stable release    | Low-latency native audio     |
+| whisper.cpp        | Pinned Git commit | Lyrics transcription         |
+
+Compose and Media3 versions are supported by the current official Android documentation.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://developer.android.com\&sz=32)
+
+Android Developers+2
+
+
+
+### **Suggested&#x20;**`libs.versions.toml`
+
+Start with:
+
+```
+
+[versions]
+composeBom = "2026.12.00"
+activityCompose = "1.13.0"
+media3 = "1.11.1"
+
+[libraries]
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+
+androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+androidx-media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
+androidx-media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
+
+androidx-compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
+
+```
+
+Add Room, WorkManager, Hilt, ONNX and the remaining libraries once their respective modules are introduced. This keeps Phase 1 dependency-light.
+
+### **App-level dependencies**
+
+```
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.preview)
+    implementation(libs.androidx.activity.compose)
+
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.media3.session)
+}
+
+```
+
+All Media3 artifacts should use the same version.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://developer.android.com\&sz=32)
+
+Android Developers+1
+
+
+
+### **Android configuration**
+
+For the initial project:
+
+```
+android {
+    namespace = "com.desikaraoke.app"
+
+    compileSdk = 36 // Or the latest installed stable SDK
+
+    defaultConfig {
+        applicationId = "com.desikaraoke.app"
+        minSdk = 27
+        targetSdk = 36
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+```
+
+API 27 is a reasonable initial minimum because it also allows us to use Oboe's AAudio-backed implementation. Oboe supports Android 8.1 and later.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://developer.android.com\&sz=32)
+
+Android Developers+1
+
+
+
+We will verify target SDK requirements before publishing the APK.
+
+## **5. Audio architecture decisions**
+
+A few implementation details will save us from expensive rewrites.
+
+### **Audio format standardization**
+
+Use the following internal audio format:
+
+| Property    | Standard                                 |
+| ----------- | ---------------------------------------- |
+| Sample rate | 44,100 Hz for separation input initially |
+| Channels    | Stereo                                   |
+| Encoding    | Float32 PCM internally                   |
+| Processing  | Fixed-size chunks                        |
+| Output      | WAV or FLAC intermediate                 |
+| Playback    | Original supported format or AAC         |
+
+Do not blindly convert everything to mono. Some stereo separation models rely on stereo information.
+
+Also, preserve the original file. All generated files should be separate artifacts.
+
+### **Song processing lifecycle**
+
+Use an explicit state machine:
+
+```
+IMPORTED
+   ↓
+EXTRACTING_AUDIO
+   ↓
+AUDIO_READY
+   ↓
+SEPARATING
+   ↓
+STEMS_READY
+   ↓
+TRANSCRIBING
+   ↓
+TRANSCRIPT_READY
+   ↓
+ALIGNING
+   ↓
+KARAOKE_READY
+```
+
+Every operation should support:
+
+- Progress.
+- Cancellation.
+- Error handling.
+- Recovery.
+- Cached outputs.
+
+For long processing jobs, use a foreground service with a persistent notification and appropriate WorkManager orchestration. WorkManager alone should not be treated as a guarantee of uninterrupted, immediate execution.
+
+### **Database schema**
+
+A minimal song table:
+
+```
+@Entity(tableName = "songs")
+data class SongEntity(
+    @PrimaryKey
+    val id: String,
+
+    val title: String,
+    val originalUri: String,
+
+    val durationMs: Long,
+
+    val vocalsPath: String?,
+    val instrumentalPath: String?,
+    val lyricsPath: String?,
+
+    val language: String?,
+    val processingStatus: String,
+
+    val createdAt: Long
+)
+```
+
+Later add separate tables for:
+
+- Lyrics lines.
+- Lyrics words and timestamps.
+- Model metadata.
+- Recording sessions.
+- Processing jobs.
+
+### **File organization on the phone**
+
+```
+files/
+│
+├── songs/
+│   └── song_id/
+│       ├── original.mp3
+│       ├── extracted.wav
+│       ├── vocals.wav
+│       ├── instrumental.wav
+│       ├── lyrics.json
+│       ├── lyrics.lrc
+│       └── karaoke.json
+│
+├── models/
+│   ├── separation/
+│   ├── transcription/
+│   └── alignment/
+│
+└── recordings/
+    └── song_id/
+        └── performance_001.wav
+```
+
+Use app-private storage for intermediate files. Give users explicit export controls for generated songs and recordings.
+
+## **6. Existing implementation worth studying**
+
+Before writing our AI engines, inspect this project:
+
+[Aplikacije za karaoke na Androidu](https://images.openai.com/static-rsc-4/nX1RpheiWSid6LAaLF_JKKHrg-4GgTvB4PWOb6gLKZS2f2kJcX6MAmEZBf7P0s1-9sDKKLYMzNsn_3lOqssyaDSxRsIiNx2iBoH1nkbQtRgX0TD875IzS6Aox4_Y2nvxBxlZg7M8zFYfBwSRybuDZ4lHgEiUNFz_DP-ut-UEAho?purpose=inline)
+
+**KaraokIAndroid**
+
+Strong reference implementation
+
+[GitHub repository](https://github.com/TheJorseman/KaraokIAndroid?utm_source=chatgpt.com)
+
+It describes the same general pipeline: ONNX separation, Whisper JNI, Room caching, background processing and word-level karaoke.
+
+Its documented architecture even distinguishes fast MDX-Net processing from heavier HTDemucs and RoFormer processing. Its 4 GB emulator reportedly runs out of memory on the heavier configurations.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+TheJorseman/KaraokIAndroid · GitHub
+
+
+
+I would study its implementation and tests, but create our own repository and independently verify model licenses, dependencies and source quality. Don't copy its test-song asset into our distributed APK without checking the music rights.
+
+# **7. Phase 1: Build the first working APK**
+
+Our first development milestone
+
+Phase 1 should produce an Android application that can:
+
+1. Import MP3 files.
+2. Import MP4 videos.
+3. Extract audio from MP4.
+4. Display imported songs in a library.
+5. Play, pause, seek and control volume.
+6. Store imported media locally.
+
+No AI models yet. First establish a reliable media foundation.
+
+### **Step 1: Create the Android project**
+
+Install:
+
+- Android Studio: [Download Android Studio](https://developer.android.com/studio?utm_source=chatgpt.com)
+- Git: [Download Git](https://git-scm.com/downloads?utm_source=chatgpt.com)
+- Android SDK and NDK through Android Studio SDK Manager.
+
+Create a project:
+
+| Setting      | Value               |
+| ------------ | ------------------- |
+| Name         | DesiKaraoke         |
+| Package      | com.desikaraoke.app |
+| Language     | Kotlin              |
+| UI           | Jetpack Compose     |
+| Minimum SDK  | API 27              |
+| Build system | Gradle Kotlin DSL   |
+
+Then initialize Git:
+
+```
+git init
+git add .
+git commit -m "Initial Android project"
+```
+
+### **Step 2: Build the initial UI**
+
+We need three screens initially.
+
+## **Screen 1: Home**
+
+[LiquidGlass UI — Futuristic Glassmorphism Mobile App Design by Hitesh Tapaniya on Dribbble](https://images.openai.com/static-rsc-4/b6yQloSkunHKJ6cMpweh58BgDd8W2Ts8tylt4HYVYvJPJS8tbjd-aIl4OD4LisKGmBaZYz5k9XbXFIhYMct6NiFu4ueV_Twh6NumOMLctoVYlmqWKsLjQ4Ik6LgriXTLQg859LsByUNvLsJEtGP_4l05w6FizfEx_DxR9g2Jnvc?purpose=inline)
+
+[dribbble.com](https://dribbble.com/shots/27571556-LiquidGlass-UI-Futuristic-Glassmorphism-Mobile-App-Design?utm_source=chatgpt.com)
+
+- Import Song
+- My Library
+- Recent Songs
+- Model Manager (coming later)
+  ## **Screen 2: Import**
+  [How to Remove Vocals from a Video on iPhone & Android](https://images.openai.com/static-rsc-4/qGxS0RwllWuWSQ5izCOq84VrIHwFkQXyHEFzjWSe84B4ypVHvaCrXRKvKikCU2b0r_dLRNBnmX0aFUB-vXdcZqLNE67zPHpH8QbjPVpFaA4AXOC8f7hIU4RTmZVC3g9XqWheSJ1Klv3VNd6UTBF31kLwfCqh7-rJFS0EWwYxOYw?purpose=inline)
+
+  [lalal.ai](https://www.lalal.ai/blog/how-to-remove-vocals-from-a-video-on-iphone-android/?utm_source=chatgpt.com)
+- Select audio
+- Select video
+- File information
+- Import progress
+  ## **Screen 3: Music Player**
+  [Best Android apps — free and paid | Tom's Guide](https://images.openai.com/static-rsc-4/VRSWDnFghkbe1iJl-C10a923UeJS9twTYWFYMbPia39SQ4lejNnlx8nCrqBknrsP8hNNT5I7A9tbxDC003lPopqzOXulyfUcHomukk29Vh_8mhXx_aW8mFG777BIHI8Sa30wIFU9gZ3WXfiHojysCu_MRoMHMEHG1DRlz_U27KY?purpose=inline)
+
+  [tomsguide.com](https://www.tomsguide.com/round-up/best-android-apps?utm_source=chatgpt.com)
+- Song title
+- Playback controls
+- Seek bar
+- Volume control
+- Song duration
+
+### **Step 3: Implement the file picker**
+
+Use Android's Storage Access Framework. This avoids requesting broad storage permissions.
+
+Create:
+
+`feature/import/ImportViewModel.kt`
+
+```
+class ImportViewModel(
+    private val context: Context
+) : ViewModel() {
+
+    fun importFile(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+
+            val fileName = "import_${System.currentTimeMillis()}"
+
+            val output = File(
+                context.filesDir,
+                "songs/$fileName"
+            )
+
+            output.parentFile?.mkdirs()
+
+            context.contentResolver
+                .openInputStream(uri)?.use { input ->
+
+                    output.outputStream().use { out ->
+                        input.copyTo(out)
+                    }
+                }
+        }
+    }
+}
+```
+
+In your Compose screen:
+
+```
+val picker = rememberLauncherForActivityResult(
+    ActivityResultContracts.OpenDocument()
+) { uri ->
+
+    uri?.let {
+        viewModel.importFile(it)
+    }
+}
+
+Button(
+    onClick = {
+        picker.launch(
+            arrayOf("audio/*", "video/*")
+        )
+    }
+) {
+    Text("Import Song")
+}
+```
+
+For production, also handle persistable URI permissions, file validation, duplicate imports, errors and import progress. For Phase 1, copying the selected media into app-private storage is a straightforward approach.
+
+### **Step 4: Extract audio from MP4**
+
+For common MP4 files, use:
+
+- `MediaExtractor`
+- `MediaMuxer`
+
+Create:
+
+`core/media/VideoAudioExtractor.kt`
+
+The algorithm:
+
+```
+Input MP4
+   |
+   v
+MediaExtractor
+   |
+   v
+Find audio track
+   |
+   v
+Select audio track
+   |
+   v
+Read compressed audio samples
+   |
+   v
+MediaMuxer
+   |
+   v
+Output M4A
+```
+
+Core Kotlin implementation:
+
+```
+fun extractAudio(
+    context: Context,
+    inputUri: Uri,
+    outputPath: String
+) {
+    val extractor = MediaExtractor()
+
+    extractor.setDataSource(
+        context,
+        inputUri,
+        null
+    )
+
+    val audioTrack = (0 until extractor.trackCount)
+        .firstOrNull { index ->
+            extractor.getTrackFormat(index)
+                .getString(MediaFormat.KEY_MIME)
+                ?.startsWith("audio/") == true
+        } ?: throw IllegalArgumentException(
+            "No audio track found"
+        )
+
+    extractor.selectTrack(audioTrack)
+
+    val format = extractor.getTrackFormat(audioTrack)
+
+    val muxer = MediaMuxer(
+        outputPath,
+        MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+    )
+
+    try {
+        val outputTrack = muxer.addTrack(format)
+        muxer.start()
+
+        val buffer = ByteBuffer.allocate(
+            format.getInteger(
+                MediaFormat.KEY_MAX_INPUT_SIZE
+            ).coerceAtLeast(1024 * 1024)
+        )
+
+        val info = MediaCodec.BufferInfo()
+
+        while (true) {
+            buffer.clear()
+
+            val size = extractor.readSampleData(
+                buffer,
+                0
+            )
+
+            if (size < 0) break
+
+            info.offset = 0
+            info.size = size
+            info.presentationTimeUs =
+                extractor.sampleTime
+            info.flags = extractor.sampleFlags
+
+            muxer.writeSampleData(
+                outputTrack,
+                buffer,
+                info
+            )
+
+            extractor.advance()
+        }
+    } finally {
+        runCatching { muxer.stop() }
+        muxer.release()
+        extractor.release()
+    }
+}
+```
+
+This is a starting implementation for supported compressed audio tracks, not a universal video converter. Production code must handle unsupported codecs, timestamps, muxer startup failures, cleanup and track format compatibility.
+
+Later, use FFmpeg for broader format compatibility if required.
+
+### **Step 5: Implement audio playback**
+
+Use AndroidX Media3 ExoPlayer.
+
+Create:
+
+`core/media/AudioPlayerManager.kt`
+
+```
+class AudioPlayerManager(
+    context: Context
+) {
+    private val player = ExoPlayer.Builder(context)
+        .build()
+
+    fun play(uri: Uri) {
+
+        val mediaItem = MediaItem.fromUri(uri)
+
+        player.setMediaItem(mediaItem)
+        player.prepare()
+        player.play()
+    }
+
+    fun pause() {
+        player.pause()
+    }
+
+    fun resume() {
+        player.play()
+    }
+
+    fun seek(positionMs: Long) {
+        player.seekTo(positionMs)
+    }
+
+    fun setVolume(volume: Float) {
+        player.volume = volume.coerceIn(0f, 1f)
+    }
+
+    fun release() {
+        player.release()
+    }
+}
+```
+
+Use a ViewModel to manage the player lifecycle and expose playback state to Compose.
+
+### **Step 6: Save song information**
+
+Add Room after the basic import flow works.
+
+For every imported song, save:
+
+- ID.
+- Title.
+- Original file URI.
+- File location.
+- Duration.
+- File type.
+- Import date.
+- Processing status.
+
+The library screen should automatically show imported songs after restarting the app.
+
+## **8. Phase 1 completion criteria**
+
+We should not move into AI integration until this works.
+
+**Phase 1 acceptance tests**
+
+Your development checklist
+
+## **0/10**
+
+Android APK builds successfully
+
+Import a 5-minute MP3
+
+Import a 5-minute MP4
+
+Extract MP4 audio successfully
+
+Play imported MP3
+
+Play extracted audio
+
+Pause, resume and seek
+
+Display duration and playback position
+
+Songs remain available after app restart
+
+No broad storage permission required
+
+## **9. What comes after Phase 1?**
+
+Our implementation sequence will be:
+
+| Phase | Deliverable                                            |
+| ----- | ------------------------------------------------------ |
+| 1     | Working media-import and playback APK                  |
+| 2     | ONNX-based vocal separation                            |
+| 3     | Whisper-based Hindi/Bhojpuri transcription experiments |
+| 4     | Lyrics correction and synchronization                  |
+| 5     | Karaoke player with word highlighting                  |
+| 6     | Live microphone mixing and recording                   |
+| 7     | Model optimization and release APK                     |
+
+A particularly important milestone will be Phase 2. We will first test MDX-Net on actual Android hardware, then compare its results with heavier separation models. We won't sacrifice separation quality just to get a smaller APK.
+
+## **10. Two things I need before we start implementing**
+
+One correction to the earlier discussion: your Android phone model has not actually been established. We need its exact specifications before selecting the final high-quality model profile.
+
+**Which Android phone do you have?** Please provide its model name, RAM and processor if known.
+
+Also, for development, I suggest we use Android Studio on your Windows laptop and test the APK directly on your phone. Your laptop will also be useful for preparing and benchmarking models before packaging them.
+
+**Our immediate next milestone is simple: get&#x20;**`DesiKaraoke-debug.apk`**&#x20;installed on your phone, import an MP3, and play it.** Then we give it its AI brain. 🎵

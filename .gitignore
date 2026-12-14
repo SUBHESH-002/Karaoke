@@ -1,0 +1,42 @@
+# Gradle & Android
+.gradle/
+build/
+*/build/
+*/*/build/
+local.properties
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+
+# Native / CMake / NDK
+.cxx/
+*/.cxx/
+*/*/.cxx/
+*.so
+*.o
+*.a
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Downloaded large model weights & audio test fixtures
+models/separation/*.onnx
+models/transcription/*.bin
+models/alignment/*.onnx
+*.wav
+*.mp3
+*.mp4
+*.m4a
+*.mkv
+!scripts/audio_tests/.gitkeep

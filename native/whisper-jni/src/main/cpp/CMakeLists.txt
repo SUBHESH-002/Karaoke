@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(desikaraoke_whisper LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(WHISPER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper.cpp")
+
+if(EXISTS "${WHISPER_DIR}/CMakeLists.txt")
+    message(STATUS "DesiKaraoke: Building with full whisper.cpp from ${WHISPER_DIR}")
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${WHISPER_DIR}" whisper_build)
+
+    add_library(desikaraoke_whisper SHARED whisper_jni.cpp)
+    target_compile_definitions(desikaraoke_whisper PRIVATE DESI_HAS_WHISPER_CPP=1)
+    target_include_directories(desikaraoke_whisper PRIVATE "${WHISPER_DIR}/include" "${WHISPER_DIR}/ggml/include")
+    target_link_libraries(desikaraoke_whisper PRIVATE whisper android log)
+else()
+    message(STATUS "DesiKaraoke: third_party/whisper.cpp not present; compiling JNI bridge in stub mode. Run scripts/setup_whisper_cpp.ps1 to enable full GGML inference.")
+    add_library(desikaraoke_whisper SHARED whisper_jni.cpp)
+    target_compile_definitions(desikaraoke_whisper PRIVATE DESI_HAS_WHISPER_CPP=0)
+    target_link_libraries(desikaraoke_whisper PRIVATE android log)
+endif()
